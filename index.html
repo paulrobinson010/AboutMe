@@ -666,6 +666,92 @@
   .work-item:hover .arrow svg { stroke: var(--bg); }
 
   .work-item.t-tread { --c: var(--c-tread); --g: var(--g-tread); }
+
+  /* ---------- TreadGame as the flagship row ---------- */
+  /* A warm glow that sits there even without a hover, a neon rail down the
+     left edge, the mission line, and a playing clip in the fan. */
+  .work-item.featured {
+    border-bottom-color: color-mix(in srgb, var(--c-tread) 40%, var(--line));
+    padding-top: clamp(46px, 6vw, 74px);
+  }
+  .work-item.featured::before { opacity: 0.55; }
+  .work-item.featured:hover::before { opacity: 1; }
+  .work-item.featured::after {
+    content: "";
+    position: absolute;
+    left: 0; top: 18%; bottom: 18%;
+    width: 3px;
+    border-radius: 3px;
+    background: linear-gradient(180deg, #fa801e, #ff4fd8 55%, #25e3ee);
+    box-shadow: 0 0 14px rgba(250, 128, 30, 0.7), 0 0 34px rgba(255, 79, 216, 0.35);
+    transition: top 0.5s var(--ease), bottom 0.5s var(--ease);
+  }
+  .work-item.featured:hover::after { top: 6%; bottom: 6%; }
+  .feat-flag {
+    position: absolute;
+    top: clamp(14px, 2vw, 22px);
+    left: clamp(8px, 1.5vw, 20px);
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 0.64rem; font-weight: 500;
+    letter-spacing: 0.2em; text-transform: uppercase;
+    color: #ffd0a8;
+    padding: 5px 12px 5px 10px;
+    border-radius: 100px;
+    border: 1px solid rgba(250, 128, 30, 0.5);
+    background: rgba(250, 128, 30, 0.1);
+    box-shadow: 0 0 16px rgba(250, 128, 30, 0.18);
+  }
+  .feat-flag i {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: #7cff6b; box-shadow: 0 0 8px #7cff6b;
+    animation: feat-pulse 2s ease-in-out infinite;
+  }
+  @keyframes feat-pulse { 50% { opacity: 0.35; transform: scale(0.75); } }
+  .work-item .mission {
+    margin-top: 10px;
+    max-width: 520px;
+    font-family: "Syne", sans-serif;
+    font-weight: 700;
+    font-size: clamp(1rem, 1.6vw, 1.2rem);
+    line-height: 1.35;
+    color: var(--ink);
+  }
+  .feat-stats {
+    list-style: none; padding: 0;
+    display: flex; flex-wrap: wrap; gap: 6px 18px;
+    margin-top: 14px;
+    font-size: 0.72rem; letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--muted);
+  }
+  .feat-stats b {
+    font-family: "Syne", sans-serif; font-weight: 800; font-size: 1.05rem;
+    letter-spacing: 0; margin-right: 4px;
+    color: var(--c-tread);
+    text-shadow: 0 0 12px rgba(250, 128, 30, 0.55);
+  }
+  /* the clip joins the screenshot fan, centre and on top */
+  .work-item .preview video.vid {
+    height: 132px; width: auto;
+    aspect-ratio: 1280 / 590;
+    border-radius: 12px;
+    border: 1px solid rgba(250, 128, 30, 0.6);
+    box-shadow: 0 0 26px rgba(250, 128, 30, 0.35), 0 18px 50px rgba(0, 0, 0, 0.55);
+    background: #07090F;
+    margin-left: -52px;
+    position: relative; z-index: 4;
+    opacity: 0;
+    transform: translateY(26px) scale(0.85);
+    transition: opacity 0.45s var(--ease) 0.04s, transform 0.5s var(--ease) 0.04s;
+  }
+  .work-item .preview video.vid + img { margin-left: -52px; }
+  .work-item:hover .preview video.vid { opacity: 1; transform: translateY(-10px) scale(1.06); }
+  @media (max-width: 1000px) {
+    .work-item .preview video.vid { display: none; }
+    .work-item.featured::after { top: 10%; bottom: 10%; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .feat-flag i { animation: none; }
+  }
   .work-item.t-cycle { --c: var(--c-cycle); --g: var(--g-cycle); }
   .work-item.t-game  { --c: var(--c-game);  --g: var(--g-game); }
   .work-item.t-gait { --c: var(--c-gait); --g: var(--g-gait); }
@@ -1004,6 +1090,79 @@
     .spot-shots figure.main::before, .spot-shots figure.main::after,
     .spot-shots figure .glare::after, .tile-marquee .track { animation: none; }
     .spot-streaks { display: none; }
+  }
+  /* ---------- the mission, and the gameplay video ---------- */
+  .spot-eyebrow {
+    display: inline-flex; align-items: center; gap: 10px;
+    font-size: 0.72rem; font-weight: 500;
+    letter-spacing: 0.28em; text-transform: uppercase;
+    color: #fa801e;
+  }
+  .spot-mission {
+    text-align: center;
+    max-width: 1120px;
+    margin: 0 auto clamp(40px, 6vw, 76px);
+  }
+  .spot-mission-line {
+    margin-top: 14px;
+    font-family: "Syne", sans-serif;
+    font-weight: 800;
+    font-size: clamp(1.7rem, 4.6vw, 3.5rem);
+    line-height: 1.05;
+    letter-spacing: -0.02em;
+    text-transform: uppercase;
+  }
+  .spot-mission-line em {
+    font-style: normal;
+    background: linear-gradient(95deg, #fa801e, #f0b71a 30%, #ff4fd8 65%, #25e3ee);
+    -webkit-background-clip: text; background-clip: text;
+    color: transparent; -webkit-text-fill-color: transparent;
+    filter: drop-shadow(0 0 18px rgba(250, 128, 30, 0.35));
+  }
+  .spot-video { margin: 0 0 clamp(36px, 5vw, 60px); }
+  .spot-video-head {
+    display: flex; flex-wrap: wrap; align-items: baseline;
+    justify-content: space-between; gap: 6px 20px;
+    margin-bottom: 16px;
+  }
+  .spot-video-sub { color: var(--muted); font-size: clamp(0.9rem, 1.3vw, 1rem); }
+  .spot-eyebrow .rec {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: #ff3b3b; box-shadow: 0 0 10px #ff3b3b;
+    animation: feat-pulse 1.6s ease-in-out infinite;
+  }
+  .spot-video-frame {
+    position: relative; margin: 0;
+    padding: 3px; border-radius: 21px; isolation: isolate;
+  }
+  .spot-video-frame::before {
+    content: ""; position: absolute; inset: 0; border-radius: 21px; z-index: -1;
+    background: conic-gradient(from var(--spin), #fa801e, #ff4fd8, #25e3ee, #7cff6b, #fa801e);
+    animation: spot-spin 6s linear infinite;
+  }
+  .spot-video-frame::after {
+    content: ""; position: absolute; inset: -22px; border-radius: 40px; z-index: -2;
+    background: conic-gradient(from var(--spin), rgba(250,128,30,.5), rgba(255,79,216,.45), rgba(37,227,238,.45), rgba(250,128,30,.5));
+    filter: blur(32px); opacity: 0.6;
+    animation: spot-spin 6s linear infinite;
+  }
+  .spot-video-frame video {
+    display: block; width: 100%; height: auto;
+    aspect-ratio: 1280 / 590;
+    border-radius: 18px;
+    background: #07090F;
+  }
+  .spot-video-tag {
+    position: absolute; right: 16px; top: 16px;
+    font-size: 0.64rem; letter-spacing: 0.18em; text-transform: uppercase; font-weight: 500;
+    color: #fff; padding: 6px 12px; border-radius: 100px;
+    background: rgba(10, 10, 18, 0.72); border: 1px solid rgba(250, 128, 30, 0.6);
+    backdrop-filter: blur(6px);
+    pointer-events: none;
+  }
+  @media (max-width: 600px) { .spot-video-tag { display: none; } }
+  @media (prefers-reduced-motion: reduce) {
+    .spot-eyebrow .rec, .spot-video-frame::before, .spot-video-frame::after { animation: none; }
   }
   .spot-watch {
     display: flex;
@@ -2584,7 +2743,8 @@
 
     <div class="work-list">
 
-      <a class="work-item t-tread reveal" href="https://treadgame.com" target="_blank" rel="noopener" data-hover data-accent="#fa801e">
+      <a class="work-item t-tread featured reveal" href="https://treadgame.com" target="_blank" rel="noopener" data-hover data-accent="#fa801e">
+        <span class="feat-flag" aria-hidden="true"><i></i>Flagship · Out now on iOS &amp; Android</span>
         <span class="idx"><i>/01</i><svg class="act a-run" viewBox="0 0 24 24" aria-hidden="true"><circle cx="15.6" cy="4.2" r="2.1"/><path d="M15 6.4l-3.1 6.3"/><g class="arm-a"><path d="M14.4 8.2l3.5 1.9 1.7-1.7"/></g><g class="arm-b"><path d="M14.4 8.2l-3.4-.2-1.8 1.9"/></g><g class="leg-a"><path d="M11.9 12.7l2.6 3.4-1.2 4.5"/></g><g class="leg-b"><path d="M11.9 12.7l-2.8 3-3.2.6"/></g></svg><b>Run</b></span>
         <div class="body">
           <div class="title-row">
@@ -2595,11 +2755,15 @@
             <span class="tag">Fitness gaming</span><span class="tag">Phone · TV · Watch</span><span class="tag">treadgame.com</span><span class="play-chip" id="open-belt" role="button" tabindex="0">Run a lane here</span>
           </div>
           <p class="season">For winter</p>
-          <p class="desc"><strong>Mini-games for your treadmill.</strong> Cast to a TV, pick from a roster of mini-games, and the action moves with your stride — the faster you run, the faster your runner goes. Optional watch controls; the clock takes care of itself.</p>
+          <p class="mission">&ldquo;Make every treadmill run something to look forward to.&rdquo;</p>
+          <p class="desc"><strong>Mini-games for your treadmill.</strong> Cast to a TV, pick from 35 mini-games or line them up in a playlist, and the action moves with your stride — the faster you run, the faster your runner goes. Optional watch controls; the clock takes care of itself.</p>
+          <ul class="feat-stats" aria-label="TreadGame at a glance">
+            <li><b>35</b> games</li><li><b>0</b> adverts</li><li><b>0</b> sign-ins</li><li>Casts to the TV</li>
+          </ul>
         </div>
         <div class="preview" aria-hidden="true">
           <img class="sq" src="assets/tread-shot-1.webp" width="700" height="700" alt="" loading="lazy" decoding="async">
-          <img class="sq" src="assets/tread-shot-2.webp" width="700" height="700" alt="" loading="lazy" decoding="async">
+          <video class="vid" src="assets/tread-preview.mp4" poster="assets/tread-preview-poster.webp" width="1280" height="590" muted loop playsinline preload="none"></video>
           <img class="sq" src="assets/tread-shot-3.webp" width="700" height="700" alt="" loading="lazy" decoding="async">
           <img class="small" src="assets/tread-watch.webp" width="410" height="502" alt="" loading="lazy" decoding="async">
         </div>
@@ -2758,6 +2922,10 @@
         <span class="num">02</span>
         <h2 class="spot-title">Spotlight — <span class="neon">TreadGame</span></h2>
       </div>
+      <div class="spot-mission reveal">
+        <p class="spot-eyebrow">The mission</p>
+        <p class="spot-mission-line">Make every treadmill run <em>something to look forward to.</em></p>
+      </div>
       <div class="spot-intro">
         <div class="reveal">
           <p class="spot-lede">The big one. Many evenings and weekends poured into making the treadmill the <em>most fun place in the house</em>.</p>
@@ -2777,6 +2945,16 @@
             <a href="https://play.google.com/store/apps/details?id=com.treadgame.treadgame.one.game" target="_blank" rel="noopener" data-hover><img src="assets/googlePlayBadge.svg" width="120" height="40" alt="Get it on Google Play"></a>
           </div>
         </div>
+      </div>
+      <div class="spot-video reveal">
+        <div class="spot-video-head">
+          <p class="spot-eyebrow"><span class="rec" aria-hidden="true"></span>See it in action</p>
+          <p class="spot-video-sub">Real games, played at a real running pace.</p>
+        </div>
+        <figure class="spot-video-frame">
+          <video id="tread-video" src="assets/tread-preview.mp4" poster="assets/tread-preview-poster.webp" width="1280" height="590" muted loop playsinline preload="none" aria-label="TreadGame gameplay preview"></video>
+          <span class="spot-video-tag" aria-hidden="true">Gameplay · 0:28</span>
+        </figure>
       </div>
       <div class="spot-counts reveal">
         <div style="--cc:#fa801e"><b data-count="35">35</b><span>Games</span></div>
@@ -3899,6 +4077,32 @@
     requestAnimationFrame(tick);
   }, { threshold: 0.4 });
   io.observe(box);
+})();
+</script>
+<script>
+/* TreadGame clips: the spotlight video plays while it is on screen, the
+   Selected Work clip only while its row is hovered. Reduced motion gets
+   controls and no autoplay. Both are preload="none" until needed. */
+(function () {
+  var still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var v = document.getElementById("tread-video");
+  if (v) {
+    if (still || !("IntersectionObserver" in window)) { v.controls = true; v.preload = "metadata"; }
+    else {
+      new IntersectionObserver(function (entries) {
+        entries.forEach(function (e) {
+          if (e.isIntersecting) { var p = v.play(); if (p && p.catch) p.catch(function () { v.controls = true; }); }
+          else v.pause();
+        });
+      }, { threshold: 0.35 }).observe(v);
+    }
+  }
+  var row = document.querySelector(".work-item.t-tread");
+  var clip = row && row.querySelector("video.vid");
+  if (clip && !still && window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
+    row.addEventListener("mouseenter", function () { var p = clip.play(); if (p && p.catch) p.catch(function () {}); });
+    row.addEventListener("mouseleave", function () { clip.pause(); });
+  }
 })();
 </script>
 </body>
