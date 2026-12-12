@@ -27,6 +27,10 @@
   .qr { width: min(100%, 250px); aspect-ratio: 1; margin: 14px auto 0; padding: 8px; border-radius: 20px; background: #f2f0ea; box-shadow: 0 0 0 3px var(--c), 0 0 30px color-mix(in srgb, var(--c) 45%, transparent); }
   .qr svg { display: block; width: 100%; height: 100%; }
   .pair .row { display: flex; justify-content: center; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+  .pair .or { margin-top: 16px; font-size: 0.86rem; }
+  .pair .row.send { margin-top: 8px; } .pair .row.send + .row { margin-top: 8px; }
+  .pair a.btn { text-decoration: none; color: inherit; }
+  .pair .fine { color: var(--faint); font-size: 0.76rem; margin-top: 12px; }
   .paired { display: grid; place-items: center; gap: 10px; padding: 10px 0 4px; }
   .paired svg { width: 120px; height: 80px; overflow: visible; }
   .dot { animation: hop 1.6s ease-in-out infinite; }
@@ -81,7 +85,15 @@
         <h2>Scan with your phone</h2>
         <p>Point your phone's camera at the code and open the link.</p>
         <div class="qr" id="qr" aria-label="QR code to pair your phone"></div>
+        <p class="or">No camera handy? Send yourself the link:</p>
+        <div class="row send">
+          <a class="btn small" id="send-wa" target="_blank" rel="noopener"><span aria-hidden="true">&#128172;</span> WhatsApp</a>
+          <a class="btn small" id="send-sms"><span aria-hidden="true">&#128241;</span> Text</a>
+          <a class="btn small" id="send-mail"><span aria-hidden="true">&#9993;&#65039;</span> Email</a>
+          <button class="btn small" id="send-share" hidden>Share&hellip;</button>
+        </div>
         <div class="row"><button class="btn small" id="copy-link">Copy link</button><button class="btn small" id="new-code">New code</button></div>
+        <p class="fine">Whoever opens it first pairs, and after that it's locked to them. Press New code for a fresh one.</p>
       </div>
       <div id="pair-done" hidden>
         <div class="paired" aria-hidden="true"><svg viewBox="0 0 120 80" fill="none" stroke-linecap="round" stroke-linejoin="round">
@@ -146,10 +158,10 @@
     duo = Duo.connect({ room, role, me, onMsg, onState: (s) => { st = s; paint(); if (s.peer) pump(); }, onPeer: () => { paint(); toast(role === "host" ? "Phone connected" : "Connected"); } });
     paint();
   };
-  const newRoom = async () => { if (duo) duo.stop(); duo = null; room = await Duo.newRoom(); setHash(); Duo.qr($("#qr"), Duo.joinUrl(room)); start(); };
+  const newRoom = async () => { if (duo) duo.stop(); duo = null; room = await Duo.newRoom(); setHash(); Duo.qr($("#qr"), Duo.joinUrl(room)); sendLinks(); start(); };
 
   if (H && H[1] !== "h") { role = "guest"; room = { r: H[2], k: H[3] }; me = H[4] || Duo.id(6); setHash(); start(); }
-  else if (H) { role = "host"; room = { r: H[2], k: H[3] }; me = H[4] || Duo.id(6); setHash(); Duo.qr($("#qr"), Duo.joinUrl(room)); start(); }
+  else if (H) { role = "host"; room = { r: H[2], k: H[3] }; me = H[4] || Duo.id(6); setHash(); Duo.qr($("#qr"), Duo.joinUrl(room)); sendLinks(); start(); }
   else { role = "host"; me = Duo.id(6); newRoom(); }
 
   // ---- the screen ----------------------------------------------------------------------
@@ -320,6 +332,16 @@
     send(fs.map((f, k) => f.name && f.name !== "image.png" ? f : new File([f], "pasted-" + new Date().toISOString().slice(11, 19).replace(/:/g, "") + (k ? "-" + k : "") + "." + ((f.type.split("/")[1] || "png").replace("jpeg", "jpg")), { type: f.type })));
   });
   $("#copy-link").addEventListener("click", () => room && copy(Duo.joinUrl(room), "Link copied"));
+  // the same link by WhatsApp, text or email (the key's in the # part, which web servers never see)
+  function sendLinks() {
+    if (!room) return;
+    const url = Duo.joinUrl(room), msg = "Beam: open this on your phone to pair it with my computer " + url;
+    $("#send-wa").href = "https://wa.me/?text=" + encodeURIComponent(msg);
+    $("#send-sms").href = "sms:?&body=" + encodeURIComponent(msg);
+    $("#send-mail").href = "mailto:?subject=" + encodeURIComponent("Beam link") + "&body=" + encodeURIComponent(msg);
+  }
+  $("#send-share").hidden = !navigator.share;
+  $("#send-share").addEventListener("click", () => room && Duo.share(Duo.joinUrl(room), "Beam: pair your phone", toast));
   $("#new-code").addEventListener("click", () => newRoom());
   $("#unpair").addEventListener("click", () => newRoom());
   $("#save-all").addEventListener("click", async () => { for (const it of done) { download(it.name, it.blob); await new Promise((r) => setTimeout(r, 350)); } });
