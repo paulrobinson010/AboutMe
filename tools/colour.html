@@ -327,6 +327,8 @@
   inp.addEventListener("input", debounce(run, 120));
   // the picker has no alpha, so keep whatever alpha the colour already had
   pick.addEventListener("input", () => { inp.value = cur && cur.a < 1 ? pick.value + hex2(cur.a * 255) : pick.value; run(); });
+  // colour.html#ff4fd8 opens with that colour (the Image tool links here)
+  try { const h = decodeURIComponent(location.hash.slice(1)).trim(); if (h && h.length < 80) inp.value = /^[0-9a-f]{3,8}$/i.test(h) ? "#" + h : h; } catch (_) {}
   run();
 })();
 </script>

@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#07080f">
+<title>Image. — resize, thumbnail, colours and data URIs</title>
+<meta name="description" content="Resize, crop and thumbnail an image, convert it to PNG, JPEG or WebP, pull out its main and edge colours, or turn it into a Base64 data URI for an img src. Runs in your browser; nothing is uploaded.">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<link rel="stylesheet" href="kit.css">
+<style>
+  .pane-head .seg { padding: 3px; } .pane-head .seg button { padding: 5px 11px; font-size: 0.82rem; }
+  .drop { display: grid; place-items: center; align-content: center; gap: 6px; flex: 1; min-height: 260px; margin: 12px; padding: 24px 16px; border: 2px dashed color-mix(in srgb, var(--c) 35%, transparent); border-radius: 14px; color: var(--muted); text-align: center; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+  .drop b { color: var(--ink); font-size: 1.05rem; }
+  .drop:hover, .drop.over, body.over .drop { border-color: var(--c); background: color-mix(in srgb, var(--c) 8%, transparent); }
+  .drop .big { font-size: 2.2rem; line-height: 1; }
+  .check { background: repeating-conic-gradient(#151827 0% 25%, #0b0d16 0% 50%) 0 0 / 16px 16px; }
+  .view { flex: 1; display: grid; place-items: center; min-height: 260px; margin: 12px 12px 8px; border-radius: 12px; overflow: hidden; }
+  .view img { display: block; max-width: 100%; max-height: min(52svh, 460px); object-fit: contain; cursor: crosshair; }
+  .view img.px { image-rendering: pixelated; }
+  .facts { display: grid; gap: 3px; padding: 0 14px 10px; font-family: var(--mono); font-size: 0.8rem; color: var(--muted); }
+  .facts b { color: var(--ink); font-weight: 600; }
+  .facts .shrink { color: var(--turf); } .facts .grow { color: var(--orange); }
+  .picked { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 14px 12px; color: var(--faint); font-size: 0.84rem; }
+  .opts { display: grid; gap: 10px; padding: 14px; border-bottom: 1px solid var(--line); }
+  .opts .line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+  .opts .lab { width: 62px; color: var(--muted); font-size: 0.74rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
+  .opts .field input[type="number"] { width: 5.2em; }
+  .opts input[type="range"] { accent-color: var(--c); width: 130px; }
+  .opts .qv { font-family: var(--mono); color: var(--ink); min-width: 2.5em; }
+  .opts .how { color: var(--faint); font-size: 0.82rem; flex-basis: 100%; padding-left: 72px; margin-top: -4px; }
+  @media (max-width: 520px) { .opts .how { padding-left: 0; } .opts .lab { width: 100%; } }
+  .presets { display: flex; flex-wrap: wrap; gap: 5px; }
+  .presets .btn.on { border-color: var(--c); color: var(--c); }
+  input[type="color"] { width: 34px; height: 30px; padding: 0; border: 1px solid var(--line-2); border-radius: 8px; background: none; cursor: pointer; }
+  input[type="color"]::-webkit-color-swatch-wrapper { padding: 2px; } input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 5px; }
+  .kv { margin: 0; padding: 12px; }
+  .kv .row { grid-template-columns: 92px 1fr auto; background: rgba(255, 255, 255, 0.02); }
+  .kv .row > code { color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-all; font-size: 13px; }
+  .kv .row > code em { color: var(--ink); font-style: normal; }
+  @media (max-width: 520px) { .kv .row { grid-template-columns: 1fr auto; } }
+  .warn { margin: 12px 12px 0; padding: 9px 12px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--orange) 45%, transparent); background: color-mix(in srgb, var(--orange) 8%, transparent); color: #ffc999; font-size: 0.86rem; }
+  .empty-out { padding: 26px 16px; color: var(--faint); text-align: center; }
+  /* colours */
+  .cols { padding: 6px 14px 16px; }
+  .sec { display: flex; align-items: center; gap: 8px; margin: 14px 0 8px; color: var(--muted); font-size: 0.74rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+  .sec span { flex: 1; } .sec small { letter-spacing: 0.04em; text-transform: none; font-weight: 400; color: var(--faint); }
+  .palbar { display: flex; height: 34px; border-radius: 10px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--line); }
+  .palbar i { display: block; min-width: 3px; }
+  .sws { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 6px; margin-top: 8px; }
+  .sw { display: flex; align-items: center; gap: 9px; padding: 5px 8px 5px 5px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.02); text-align: left; min-width: 0; transition: border-color 0.15s; }
+  .sw:hover { border-color: var(--c); }
+  .sw i { flex: none; width: 30px; height: 30px; border-radius: 7px; background: var(--s); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
+  .sw i.none { background: repeating-conic-gradient(#3a3d4d 0% 25%, #1b1d29 0% 50%) 0 0 / 10px 10px; }
+  .sw span { display: grid; min-width: 0; } .sw code { font-family: var(--mono); font-size: 13px; color: var(--ink); } .sw small { color: var(--faint); font-size: 0.74rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sws.one { grid-template-columns: minmax(0, 340px); }
+  .sw-wrap { display: flex; gap: 4px; align-items: stretch; min-width: 0; } .sw-wrap .sw { flex: 1; }
+  .sw-wrap a { display: grid; place-items: center; width: 28px; border-radius: 10px; border: 1px solid var(--line); color: var(--faint); text-decoration: none; font-size: 0.8rem; }
+  .sw-wrap a:hover { color: var(--c); border-color: var(--c); }
+  .frame { display: grid; grid-template-columns: 54px 1fr 54px; grid-template-rows: 40px minmax(110px, 170px) 40px; gap: 4px; max-width: 420px; }
+  .frame button { border-radius: 8px; background: var(--s); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); font-family: var(--mono); font-size: 11px; color: var(--t, #fff); min-width: 0; overflow: hidden; }
+  .frame button.none { background: repeating-conic-gradient(#3a3d4d 0% 25%, #1b1d29 0% 50%) 0 0 / 10px 10px; color: var(--muted); }
+  .frame button.side-l, .frame button.side-r { writing-mode: vertical-rl; }
+  .frame .mid { border-radius: 8px; overflow: hidden; display: grid; place-items: center; }
+  .frame .mid img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .cols .note { margin-top: 8px; }
+  .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body style="--c: var(--pink)">
+<div class="wrap">
+  <div class="top"><a class="back" href="../work.html">&larr; Work.</a><span class="priv">Runs in your browser</span></div>
+  <h1>Image<span>.</span></h1>
+  <p class="sub">Resize, crop or thumbnail an image, convert it, pull out its main and edge colours, or get a data URI to paste into an <code>&lt;img src&gt;</code>.</p>
+
+  <div class="panes two">
+    <section class="pane">
+      <div class="pane-head"><span class="name" id="in-name">Image</span>
+        <button class="btn small" id="paste">Paste</button>
+        <button class="btn small" id="clear" hidden>Clear</button>
+        <button class="btn small" id="copyimg" hidden>Copy</button>
+        <button class="btn small go" id="save" hidden>Save</button>
+      </div>
+      <input type="file" id="file" accept="image/*,.svg,.ico" hidden>
+      <label class="drop" id="drop" for="file">
+        <span class="big" aria-hidden="true">&#128444;&#65039;</span>
+        <span><b>Drop an image here</b></span>
+        <span>or tap to choose one, or paste with <kbd>Ctrl</kbd>/<kbd>&#8984;</kbd>+<kbd>V</kbd></span>
+        <span class="note" style="margin:0">PNG, JPEG, WebP, GIF, SVG, ICO&hellip; It's read here and never uploaded.</span>
+      </label>
+      <div class="view check" id="view" hidden><img id="pic" alt="The image, as it will come out" title="Tap to pick a colour"></div>
+      <div class="facts" id="facts" hidden></div>
+      <div class="picked" id="picked" hidden>Tap the picture to pick a colour.</div>
+    </section>
+
+    <section class="pane">
+      <div class="opts">
+        <div class="line"><span class="lab">Size</span>
+          <div class="seg" id="size" role="group" aria-label="Size"><button data-v="orig">Original</button><button data-v="fit">Fit</button><button data-v="crop">Crop</button><button data-v="pad">Pad</button></div>
+          <span class="how" id="size-how"></span>
+        </div>
+        <div class="line" id="dims" hidden><span class="lab">Pixels</span>
+          <label class="field"><input type="number" id="w" min="1" max="8000" inputmode="numeric" aria-label="Width" placeholder="width"></label>&times;
+          <label class="field"><input type="number" id="h" min="1" max="8000" inputmode="numeric" aria-label="Height" placeholder="height"></label>
+          <div class="presets" id="presets"></div>
+        </div>
+        <div class="line" id="bg-l" hidden><span class="lab">Pad with</span>
+          <div class="seg" id="bg" role="group" aria-label="Padding colour"><button data-v="edge">Edge colour</button><button data-v="none">Clear</button><button data-v="#ffffff">White</button><button data-v="#000000">Black</button><button data-v="pick">Pick</button></div>
+          <input type="color" id="bgc" value="#ff4fd8" aria-label="Padding colour" hidden>
+        </div>
+        <div class="line"><span class="lab">Format</span>
+          <div class="seg" id="fmt" role="group" aria-label="Format"><button data-v="keep">Keep</button><button data-v="image/png">PNG</button><button data-v="image/jpeg">JPEG</button><button data-v="image/webp">WebP</button></div>
+        </div>
+        <div class="line" id="q-l" hidden><span class="lab">Quality</span>
+          <input type="range" id="q" min="30" max="100" value="85" aria-label="Quality"><span class="qv" id="qv">85</span>
+        </div>
+        <div class="line" id="enc-l" hidden><span class="lab">SVG as</span>
+          <div class="seg" id="enc" role="group" aria-label="SVG encoding"><button data-v="url">URL-encoded</button><button data-v="b64">Base64</button></div>
+        </div>
+        <div class="line" id="set-l" hidden><span class="lab">Set</span>
+          <button class="btn small" id="zip">&#11015; All sizes as a .zip</button><span class="note" style="margin:0" id="zip-how">16 to 512 px, with these settings</span>
+        </div>
+      </div>
+      <div class="pane-head">
+        <div class="seg" id="tab" role="group" aria-label="Show"><button data-v="code">Code</button><button data-v="cols">Colours</button></div>
+        <span class="name"></span>
+      </div>
+      <div class="empty-out" id="none">Add an image and the results show up here.</div>
+      <div id="t-code" hidden>
+        <div class="warn" id="warn" hidden></div>
+        <div class="kv" id="rows"></div>
+        <div class="pane-foot" id="foot"></div>
+      </div>
+      <div id="t-cols" class="cols" hidden></div>
+    </section>
+  </div>
+  <div class="err" id="err" hidden></div>
+  <p class="note">Inline images can't be cached on their own and come out about a third bigger than the file, so data URIs suit icons, logos and small images best.</p>
+  <p class="foot">Nothing you drop leaves this page.</p>
+</div>
+<script src="kit.js"></script>
+<script>
+(() => {
+  const { $, copy, toast, download, readFile, debounce, fmtBytes, esc } = Kit;
+  const err = $("#err");
+  const PRESETS = [16, 32, 64, 128, 256, 512, 1024];
+  const SET = [16, 32, 48, 64, 128, 180, 192, 256, 512];
+  let src = null;     // { file, url, img, w, h, type, svgText, name, pal }
+  let out = null;     // { blob, uri, w, h, type, changed }
+  let job = 0;
+
+  const extOf = (t) => ({ "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif", "image/svg+xml": "svg", "image/x-icon": "ico", "image/vnd.microsoft.icon": "ico", "image/avif": "avif", "image/bmp": "bmp" }[t] || "img");
+  const typeName = (t) => ({ "image/svg+xml": "SVG", "image/jpeg": "JPEG", "image/x-icon": "ICO", "image/vnd.microsoft.icon": "ICO" }[t] || (t.split("/")[1] || "image").toUpperCase());
+  const isSvg = () => src && src.type === "image/svg+xml";
+  const hex = (c) => "#" + [c[0], c[1], c[2]].map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("");
+  const rgbOf = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const inkOn = (c) => (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2] > 150 ? "#05070d" : "#f2f0ea");
+  const baseName = () => src.name.replace(/\.[a-z0-9]+$/i, "") || "image";
+
+  // ---- the controls ----
+  const HOW = { orig: "", fit: "Shrinks to fit inside the box, keeping its shape. Leave one side blank to set just the other.", crop: "Fills the box exactly, trimming what spills over (from the middle).", pad: "Fits the whole image in the box and fills the gaps with a colour." };
+  const size = Kit.seg($("#size"), () => {
+    const m = size.get();
+    $("#dims").hidden = m === "orig"; $("#bg-l").hidden = m !== "pad"; $("#set-l").hidden = m === "orig";
+    $("#size-how").textContent = HOW[m]; $("#size-how").hidden = !HOW[m];
+    if (src && m !== "orig" && !$("#w").value && !$("#h").value) {
+      if (m === "fit") $("#w").value = Math.min(src.w, 512);
+      else { const n = Math.min(256, src.w, src.h); $("#w").value = n; $("#h").value = n; }
+    }
+    marks(); go();
+  });
+  $("#size-how").hidden = true;
+  const fmt = Kit.seg($("#fmt"), () => go());
+  const enc = Kit.seg($("#enc"), () => go());
+  const bg = Kit.seg($("#bg"), () => { $("#bgc").hidden = bg.get() !== "pick"; go(); });
+  $("#bgc").addEventListener("input", debounce(() => go(), 150));
+  for (const n of PRESETS) {
+    const b = document.createElement("button"); b.className = "btn small"; b.textContent = n; b.dataset.n = n;
+    b.addEventListener("click", () => { $("#w").value = n; $("#h").value = n; marks(); go(); });
+    $("#presets").append(b);
+  }
+  const marks = () => { for (const b of $("#presets").children) b.classList.toggle("on", $("#w").value === b.dataset.n && $("#h").value === b.dataset.n); };
+  for (const id of ["#w", "#h"]) $(id).addEventListener("input", debounce(() => { marks(); go(); }, 250));
+  $("#q").addEventListener("input", () => { $("#qv").textContent = $("#q").value; });
+  $("#q").addEventListener("change", () => go());
+  const tab = Kit.seg($("#tab"), () => show());
+  const show = () => { $("#none").hidden = !!src; $("#t-code").hidden = !src || tab.get() !== "code"; $("#t-cols").hidden = !src || tab.get() !== "cols"; };
+
+  // ---- getting an image in ----
+  const sniff = async (file) => {   // a type when the file doesn't say (pasted, or no extension)
+    if (file.type) return file.type;
+    const b = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+    const hx = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+    if (hx.startsWith("89504e47")) return "image/png";
+    if (hx.startsWith("ffd8ff")) return "image/jpeg";
+    if (hx.startsWith("47494638")) return "image/gif";
+    if (hx.startsWith("52494646") && hx.slice(16, 24) === "57454250") return "image/webp";
+    if (hx.startsWith("00000100")) return "image/x-icon";
+    if (/\.svg$/i.test(file.name || "")) return "image/svg+xml";
+    if (/<svg[\s>]/i.test(await file.slice(0, 400).text())) return "image/svg+xml";
+    return "";
+  };
+  const showErr = (m) => { err.textContent = m; err.hidden = false; };
+  const load = async (file, name) => {
+    if (!file) return;
+    err.hidden = true;
+    const type = await sniff(file);
+    if (!type.startsWith("image/")) return showErr("That doesn't look like an image. Try a PNG, JPEG, WebP, GIF or SVG.");
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    try { img.src = url; await img.decode(); }
+    catch (_) { URL.revokeObjectURL(url); return showErr(/hei[cf]/.test(type) ? "This browser can't open HEIC photos. On an iPhone, share the photo as JPEG (or screenshot it) and try again." : "This browser couldn't open that image."); }
+    let w = img.naturalWidth, h = img.naturalHeight, svgText = null;
+    if (type === "image/svg+xml") {
+      svgText = await file.text();
+      // no width and height of its own: the viewBox says its real size (browsers guess otherwise)
+      const root = (svgText.match(/<svg\b[^>]*>/i) || [""])[0];
+      const vb = root.match(/viewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i);
+      if (vb && (!/\swidth\s*=/.test(root) || !w || !h)) { w = Math.max(1, Math.round(+vb[1])); h = Math.max(1, Math.round(+vb[2])); }
+      if (!w || !h) { w = 300; h = 150; }
+    }
+    if (src) URL.revokeObjectURL(src.url);
+    src = { file, url, img, w, h, type, svgText, name: name || file.name || "image." + extOf(type) };
+    try { src.pal = analyse(); } catch (_) { src.pal = null; }
+    $("#drop").hidden = true; $("#view").hidden = false; $("#facts").hidden = false; $("#picked").hidden = false;
+    $("#picked").textContent = "Tap the picture to pick a colour.";
+    $("#clear").hidden = false; $("#save").hidden = false; $("#copyimg").hidden = false; $("#paste").hidden = true;
+    $("#in-name").textContent = src.name;
+    paintColours(); show(); go();
+  };
+
+  $("#file").addEventListener("change", (e) => { load(e.target.files[0]); e.target.value = ""; });
+  let dragN = 0;   // drop anywhere on the page
+  addEventListener("dragenter", (e) => { if ([...(e.dataTransfer?.types || [])].includes("Files")) { dragN++; document.body.classList.add("over"); } });
+  addEventListener("dragleave", () => { if (--dragN <= 0) { dragN = 0; document.body.classList.remove("over"); } });
+  addEventListener("dragover", (e) => e.preventDefault());
+  addEventListener("drop", (e) => { e.preventDefault(); dragN = 0; document.body.classList.remove("over"); const f = e.dataTransfer?.files?.[0]; if (f) load(f); });
+  addEventListener("paste", (e) => {   // Ctrl/⌘+V: an image, or SVG text
+    if (e.target.closest && e.target.closest("input:not([type=range]):not([type=color]), textarea")) return;
+    const it = [...(e.clipboardData?.items || [])].find((i) => i.kind === "file" && i.type.startsWith("image/"));
+    if (it) { e.preventDefault(); return load(it.getAsFile(), "pasted." + extOf(it.type)); }
+    const text = e.clipboardData?.getData("text/plain") || "";
+    if (/^\s*(<\?xml[^>]*>\s*)?<svg[\s>]/i.test(text)) { e.preventDefault(); return load(new File([text], "pasted.svg", { type: "image/svg+xml" })); }
+    toast("No image on the clipboard");
+  });
+  $("#paste").addEventListener("click", async () => {
+    try {
+      for (const item of await navigator.clipboard.read()) {
+        const t = item.types.find((x) => x.startsWith("image/"));
+        if (t) return load(await item.getType(t), "pasted." + extOf(t));
+      }
+      toast("No image on the clipboard");
+    } catch (_) { toast("Paste with Ctrl/⌘+V"); }
+  });
+  $("#clear").addEventListener("click", () => {
+    if (src) URL.revokeObjectURL(src.url);
+    src = out = null; job++; picker = null;
+    $("#drop").hidden = false; $("#view").hidden = true; $("#facts").hidden = true; $("#picked").hidden = true;
+    $("#clear").hidden = true; $("#save").hidden = true; $("#copyimg").hidden = true; $("#paste").hidden = false;
+    $("#in-name").textContent = "Image"; $("#pic").removeAttribute("src"); err.hidden = true; show();
+  });
+  $("#save").addEventListener("click", () => { if (out) download(baseName() + (out.changed ? `-${out.w}x${out.h}` : "") + "." + extOf(out.type), out.blob); });
+  $("#copyimg").addEventListener("click", async () => {
+    if (!out) return;
+    try {   // the clipboard only takes PNG, so anything else is redrawn as PNG first
+      const png = out.type === "image/png" ? Promise.resolve(out.blob) : (async () => { const c = document.createElement("canvas"); c.width = out.w; c.height = out.h; c.getContext("2d").drawImage($("#pic"), 0, 0, out.w, out.h); return toBlob(c, "image/png"); })();
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+      toast("Image copied: paste it anywhere");
+    } catch (_) { toast("This browser won't copy images: use Save"); }
+  });
+
+  // ---- making the output ----
+  const toBlob = (canvas, type, q) => new Promise((r) => canvas.toBlob(r, type, q));
+  // where the picture goes: the part of the source to use, and where it lands
+  const plan = () => {
+    const sw = src.w, sh = src.h, m = size.get();
+    const clamp = (v) => (v ? Math.max(1, Math.min(8000, Math.round(v))) : 0);
+    let W = clamp(+$("#w").value), H = clamp(+$("#h").value);
+    const whole = { w: sw, h: sh, sx: 0, sy: 0, sW: sw, sH: sh, dx: 0, dy: 0, dw: sw, dh: sh, fill: null };
+    if (m === "orig" || (!W && !H)) return whole;
+    if (m === "fit") {
+      const s = Math.min(W ? W / sw : Infinity, H ? H / sh : Infinity);
+      const w = Math.max(1, Math.round(sw * s)), h = Math.max(1, Math.round(sh * s));
+      return { ...whole, w, h, dw: w, dh: h };
+    }
+    if (!W) W = H; if (!H) H = W;
+    if (m === "crop") {
+      const s = Math.max(W / sw, H / sh), cw = W / s, ch = H / s;
+      return { w: W, h: H, sx: (sw - cw) / 2, sy: (sh - ch) / 2, sW: cw, sH: ch, dx: 0, dy: 0, dw: W, dh: H, fill: null };
+    }
+    const s = Math.min(W / sw, H / sh), dw = sw * s, dh = sh * s;
+    const b = bg.get();
+    const fill = b === "none" ? null : b === "edge" ? (src.pal && src.pal.edgeTop && !src.pal.edgeTop.clear ? hex(src.pal.edgeTop.c) : null) : b === "pick" ? $("#bgc").value : b;
+    return { w: W, h: H, sx: 0, sy: 0, sW: sw, sH: sh, dx: (W - dw) / 2, dy: (H - dh) / 2, dw, dh, fill };
+  };
+  const render = (p, solid) => {
+    // halve in steps first, so a big shrink stays sharp rather than grainy
+    let from = src.img, fw = src.w;
+    const need = src.w * (p.dw / p.sW);
+    while (!isSvg() && fw / 2 >= need * 1.05) {
+      const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(fw / 2)); c.height = Math.max(1, Math.round(c.width * src.h / src.w));
+      const x = c.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(from, 0, 0, c.width, c.height);
+      from = c; fw = c.width;
+    }
+    const k = fw / src.w;
+    const c = document.createElement("canvas"); c.width = p.w; c.height = p.h;
+    const x = c.getContext("2d");
+    if (p.fill || solid) { x.fillStyle = p.fill || "#ffffff"; x.fillRect(0, 0, p.w, p.h); }   // JPEG has no see-through
+    x.imageSmoothingQuality = "high";
+    x.drawImage(from, p.sx * k, p.sy * k, p.sW * k, p.sH * k, p.dx, p.dy, p.dw, p.dh);
+    return c;
+  };
+  const outType = (want) => {
+    if (want !== "keep") return want;
+    return ["image/png", "image/jpeg", "image/webp"].includes(src.type) ? src.type : "image/png";
+  };
+  const make = async (p, want) => {   // → { blob, type, notes }
+    const type = outType(want), notes = [];
+    if (want === "keep" && type !== src.type) notes.push(isSvg() ? "Resized SVGs come out as PNG. Choose Original to keep it as an SVG." : `${typeName(src.type)} can't be written here, so it comes out as PNG.`);
+    if (src.type === "image/gif") notes.push("Only the first frame of an animated GIF is kept.");
+    const blob = await toBlob(render(p, type === "image/jpeg"), type, type === "image/png" ? undefined : +$("#q").value / 100);
+    if (blob && blob.type !== type) notes.push(`This browser can't make ${typeName(type)}, so it's ${typeName(blob.type)}.`);
+    return { blob, type: blob ? blob.type : type, notes };
+  };
+  const svgUri = (text) => {   // the smallest safe way to inline an SVG: URL-encode only what has to be
+    const t = text.replace(/<\?xml[^>]*\?>/i, "").replace(/<!--[\s\S]*?-->/g, "").replace(/\s+/g, " ").replace(/>\s+</g, "><").trim();
+    return "data:image/svg+xml," + t.replace(/["%#<>?[\\\]^`{|}()]|[^\x20-\x7e]/gu, encodeURIComponent);
+  };
+
+  async function go() {
+    if (!src) return;
+    const me = ++job;
+    err.hidden = true;
+    const want = fmt.get(), p = plan();
+    const same = p.w === src.w && p.h === src.h && p.sW === src.w && p.sH === src.h && !p.dx && !p.dy;
+    $("#q-l").hidden = !["image/jpeg", "image/webp"].includes(outType(want)) || (same && want === "keep");
+    $("#enc-l").hidden = !(isSvg() && same && want === "keep");
+
+    let blob, type, uri, notes = [];
+    if (same && want === "keep") {   // untouched: the exact file
+      blob = src.file; type = src.type;
+      uri = isSvg() && enc.get() === "url" ? svgUri(src.svgText) : await readFile(src.file, "dataurl");
+      if (!uri.startsWith("data:" + type)) uri = "data:" + type + uri.slice(uri.search(/[;,]/));   // pasted files can lack a type
+    } else {
+      ({ blob, type, notes } = await make(p, want));
+      if (me !== job) return;
+      if (!blob) return showErr("Couldn't make that image. Try a smaller size.");
+      uri = await readFile(blob, "dataurl");
+    }
+    if (me !== job) return;
+    out = { blob, uri, w: p.w, h: p.h, type, changed: !(same && want === "keep") };
+    picker = null;
+
+    const pic = $("#pic");
+    if (pic.dataset.u) URL.revokeObjectURL(pic.dataset.u);
+    if (blob === src.file) { pic.src = src.url; delete pic.dataset.u; }
+    else { pic.dataset.u = URL.createObjectURL(blob); pic.src = pic.dataset.u; }
+    const tiny = Math.max(p.w, p.h) < 96;   // blow little thumbnails up so you can see them
+    pic.classList.toggle("px", tiny);
+    pic.style.width = tiny ? Math.round(p.w * Math.max(1, Math.floor(160 / Math.max(p.w, p.h)))) + "px" : "";
+    const outBytes = blob === src.file && isSvg() ? src.svgText.length : blob.size;
+    const pct = Math.round((uri.length / src.file.size - 1) * 100);
+    $("#facts").innerHTML =
+      `<span>In: <b>${src.w} × ${src.h}</b> ${typeName(src.type)} · ${fmtBytes(src.file.size)}</span>` +
+      `<span>Out: <b>${p.w} × ${p.h}</b> ${typeName(type)} · ${fmtBytes(outBytes)}${tiny ? " · shown enlarged" : ""}</span>` +
+      `<span>Data URI: <b>${fmtBytes(uri.length)}</b> <span class="${pct > 0 ? "grow" : "shrink"}">(${pct > 0 ? "+" : ""}${pct}% on the original)</span></span>`;
+
+    // the snippets
+    const alt = esc(baseName().replace(/[-_]+/g, " ").replace(/^pasted$/, ""));
+    const rows = [
+      ["Data URI", uri],
+      ["<img>", `<img src="${uri}" width="${p.w}" height="${p.h}" alt="${alt}">`],
+      ["CSS", `background-image: url("${uri}");`],
+      ["Markdown", `![${alt}](${uri})`],
+      ["Favicon", `<link rel="icon" href="${uri}">`],
+    ];
+    if (uri.includes(";base64,")) rows.push(["Base64 only", uri.slice(uri.indexOf(",") + 1)]);
+    const short = uri.length > 90 ? uri.slice(0, 60) + "…" + uri.slice(-18) : uri;
+    const box = $("#rows"); box.innerHTML = "";
+    for (const [label, text] of rows) {
+      const at = text.indexOf(uri);
+      const r = document.createElement("div"); r.className = "row";
+      r.innerHTML = `<span>${esc(label)}</span><code>${at < 0 ? esc(text.length > 90 ? text.slice(0, 70) + "…" : text) : esc(text.slice(0, at)) + "<em>" + esc(short) + "</em>" + esc(text.slice(at + uri.length))}</code>`;
+      const b = document.createElement("button"); b.className = "btn small" + (label === "Data URI" ? " go" : ""); b.textContent = "Copy";
+      b.addEventListener("click", () => copy(text, label + " copied"));
+      r.append(b); box.append(r);
+    }
+    if (uri.length > 100 * 1024) notes.push(`At ${fmtBytes(uri.length)} that's a lot to inline. ${size.get() === "orig" ? "Try Fit, or WebP or JPEG, to shrink it." : "Try a smaller size or lower quality."}`);
+    $("#warn").hidden = !notes.length; $("#warn").textContent = notes.join(" ");
+    $("#foot").textContent = `${uri.length.toLocaleString("en-GB")} characters`;
+    $("#zip-how").textContent = `${SET.join(", ")} px, ${size.get() === "fit" ? "longest side" : "square"}, as ${typeName(outType(want))}`;
+  }
+
+  // ---- a .zip of every size (stored, not squashed: images are compressed already) ----
+  const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = (u8) => { let c = ~0; for (let i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 255] ^ (c >>> 8); return ~c >>> 0; };
+  const zip = (files) => {
+    const parts = [], central = []; let off = 0;
+    const d = new Date(), time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), date = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    for (const f of files) {
+      const name = new TextEncoder().encode(f.name), crc = crc32(f.data), n = f.data.length;
+      const h = new DataView(new ArrayBuffer(30));
+      [[0, 0x04034b50, 4], [4, 20, 2], [6, 0x0800, 2], [8, 0, 2], [10, time, 2], [12, date, 2], [14, crc, 4], [18, n, 4], [22, n, 4], [26, name.length, 2], [28, 0, 2]].forEach(([o, v, s]) => s === 4 ? h.setUint32(o, v, true) : h.setUint16(o, v, true));
+      const c = new DataView(new ArrayBuffer(46));
+      [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [8, 0x0800, 2], [10, 0, 2], [12, time, 2], [14, date, 2], [16, crc, 4], [20, n, 4], [24, n, 4], [28, name.length, 2], [42, off, 4]].forEach(([o, v, s]) => s === 4 ? c.setUint32(o, v, true) : c.setUint16(o, v, true));
+      parts.push(h, name, f.data); central.push(c, name);
+      off += 30 + name.length + n;
+    }
+    const cd = central.reduce((s, x) => s + x.byteLength, 0), e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, cd, true); e.setUint32(16, off, true);
+    return new Blob([...parts, ...central, e], { type: "application/zip" });
+  };
+  $("#zip").addEventListener("click", async () => {
+    if (!src) return;
+    const btn = $("#zip"); btn.disabled = true;
+    try {
+      const keep = [$("#w").value, $("#h").value], files = [], want = fmt.get();
+      for (const n of SET) {
+        $("#w").value = n; $("#h").value = n;
+        const { blob, type } = await make(plan(), want);
+        if (blob) files.push({ name: `${baseName()}-${n}.${extOf(type)}`, data: new Uint8Array(await blob.arrayBuffer()) });
+      }
+      [$("#w").value, $("#h").value] = keep;
+      download(baseName() + "-sizes.zip", zip(files));
+      toast(`${files.length} sizes saved`);
+    } finally { btn.disabled = false; }
+  });
+
+  // ---- colours ----
+  const W8 = [2, 4, 3];   // rough weights so distances look more like what eyes see
+  const dist = (a, b) => W8[0] * (a[0] - b[0]) ** 2 + W8[1] * (a[1] - b[1]) ** 2 + W8[2] * (a[2] - b[2]) ** 2;
+  function analyse() {
+    const s = Math.min(1, 256 / Math.max(src.w, src.h));
+    const w = Math.max(1, Math.round(src.w * s)), h = Math.max(1, Math.round(src.h * s));
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(src.img, 0, 0, w, h);
+    const d = x.getImageData(0, 0, w, h).data;
+    const avg = (list) => {   // see-through pixels don't count; mostly see-through says so
+      let r = 0, g = 0, b = 0, a = 0, n = 0;
+      for (const i of list) { const al = d[i + 3]; n++; if (al < 8) continue; r += d[i] * al; g += d[i + 1] * al; b += d[i + 2] * al; a += al; }
+      return a / (n || 1) < 128 ? { clear: true, c: [0, 0, 0] } : { c: [r / a, g / a, b / a] };
+    };
+    const idx = (px, py) => (py * w + px) * 4;
+    const all = [], clearN = { n: 0 };
+    // main colours: bucket the pixels, then k-means over the buckets
+    const cnt = new Float64Array(32768), sr = new Float64Array(32768), sg = new Float64Array(32768), sb = new Float64Array(32768);
+    let solid = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      all.push(i);
+      if (d[i + 3] < 128) { clearN.n++; continue; }
+      const k = ((d[i] >> 3) << 10) | ((d[i + 1] >> 3) << 5) | (d[i + 2] >> 3);
+      cnt[k]++; sr[k] += d[i]; sg[k] += d[i + 1]; sb[k] += d[i + 2]; solid++;
+    }
+    const bins = [];
+    for (let k = 0; k < 32768; k++) if (cnt[k]) bins.push({ c: [sr[k] / cnt[k], sg[k] / cnt[k], sb[k] / cnt[k]], n: cnt[k] });
+    let main = [];
+    if (bins.length) {
+      const K = Math.min(8, bins.length);
+      bins.sort((a, b) => b.n - a.n);
+      const cent = [bins[0].c.slice()];
+      while (cent.length < K) {   // spread the starting points: busy and far from the ones we have
+        let best = null, bs = -1;
+        for (const b of bins) { let m = Infinity; for (const c of cent) m = Math.min(m, dist(b.c, c)); const sc = m * b.n; if (sc > bs) { bs = sc; best = b; } }
+        if (!best || bs <= 0) break; cent.push(best.c.slice());
+      }
+      let tot;
+      for (let it = 0; it < 12; it++) {
+        tot = cent.map(() => [0, 0, 0, 0]);
+        for (const b of bins) { let j = 0, m = Infinity; for (let q = 0; q < cent.length; q++) { const dd = dist(b.c, cent[q]); if (dd < m) { m = dd; j = q; } } const t = tot[j]; t[0] += b.c[0] * b.n; t[1] += b.c[1] * b.n; t[2] += b.c[2] * b.n; t[3] += b.n; }
+        tot.forEach((t, q) => { if (t[3]) cent[q] = [t[0] / t[3], t[1] / t[3], t[2] / t[3]]; });
+      }
+      main = cent.map((c, q) => ({ c, n: tot[q][3] })).filter((m) => m.n);
+      for (let i = 0; i < main.length; i++) for (let j = i + 1; j < main.length; j++) {   // fold together near-twins
+        if (dist(main[i].c, main[j].c) < 9 * 14 * 14) { const a = main[i], b = main[j], n = a.n + b.n; a.c = a.c.map((v, z) => (v * a.n + b.c[z] * b.n) / n); a.n = n; main.splice(j, 1); j = i; }
+      }
+      main = main.map((m) => ({ ...m, p: m.n / solid })).filter((m) => m.p >= 0.01).sort((a, b) => b.n - a.n);
+    }
+    // edges: a thin strip down each side, the corners, and the colour the edge is mostly
+    const t = Math.max(1, Math.round(Math.min(w, h) * 0.02));
+    const strip = (x0, y0, x1, y1) => { const l = []; for (let py = y0; py < y1; py++) for (let px = x0; px < x1; px++) l.push(idx(px, py)); return l; };
+    const top = strip(0, 0, w, t), bottom = strip(0, h - t, w, h), left = strip(0, 0, t, h), right = strip(w - t, 0, w, h);
+    const edge = [...new Set([...top, ...bottom, ...left, ...right])];
+    const hist = new Map();
+    for (const i of edge) { const k = d[i + 3] < 128 ? -1 : ((d[i] >> 4) << 8) | ((d[i + 1] >> 4) << 4) | (d[i + 2] >> 4); const e = hist.get(k) || { n: 0, l: [] }; e.n++; e.l.push(i); hist.set(k, e); }
+    const [topK, topE] = [...hist.entries()].sort((a, b) => b[1].n - a[1].n)[0];
+    const edgeTop = topK === -1 ? { clear: true, c: [0, 0, 0] } : avg(topE.l);
+    edgeTop.p = topE.n / edge.length;
+    return {
+      main, avg: avg(all), clear: clearN.n / all.length,
+      sides: { top: avg(top), right: avg(right), bottom: avg(bottom), left: avg(left) },
+      corners: { tl: avg(strip(0, 0, t, t)), tr: avg(strip(w - t, 0, w, t)), br: avg(strip(w - t, h - t, w, h)), bl: avg(strip(0, h - t, t, h)) },
+      edgeTop,
+    };
+  }
+  const swatch = (col, label, extra = "") => {
+    const hx = col.clear ? "transparent" : hex(col.c);
+    return `<div class="sw-wrap"><button class="sw" data-copy-hex="${hx}" title="Copy ${hx}"><i class="${col.clear ? "none" : ""}" style="--s:${hx}"></i><span><code>${hx}</code><small>${esc(label)}${extra}</small></span></button>${col.clear ? "" : `<a href="colour.html#${hx.slice(1)}" target="_blank" rel="noopener" title="Open ${hx} in Colour.">&#8599;</a>`}</div>`;
+  };
+  const cell = (col, cls, label) => { const hx = col.clear ? "transparent" : hex(col.c); return `<button class="${cls}${col.clear ? " none" : ""}" style="--s:${hx};--t:${col.clear ? "" : inkOn(col.c)}" data-copy-hex="${hx}" title="${label}: ${hx}">${col.clear ? "clear" : hx}</button>`; };
+  function paintColours() {
+    const box = $("#t-cols"), P = src && src.pal;
+    if (!P) { box.innerHTML = `<p class="empty-out">Couldn't read the colours from this image.</p>`; return; }
+    const pct = (p) => (p >= 0.995 ? "100" : (p * 100).toFixed(p < 0.1 ? 1 : 0)) + "%";
+    const e = P.edgeTop, s = P.sides, k = P.corners;
+    const solidBg = e.p >= 0.6;
+    box.innerHTML =
+      `<div class="sec"><span>Main colours</span><small>${P.main.length ? "by how much of the picture they cover" : ""}</small></div>` +
+      (P.main.length ? `<div class="palbar">${P.main.map((m) => `<i style="flex:${m.p};background:${hex(m.c)}" title="${hex(m.c)} · ${pct(m.p)}"></i>`).join("")}</div>
+        <div class="sws">${P.main.map((m, i) => swatch(m, pct(m.p) + " of it")).join("")}</div>
+        <div class="acts"><button class="btn small" id="cp-css">Copy as CSS variables</button><button class="btn small" id="cp-list">Copy as a list</button></div>`
+        : `<p class="note">It's all see-through.</p>`) +
+      `<div class="sec"><span>Average</span></div><div class="sws one">${swatch(P.avg, "all of it, blended")}</div>` +
+      (P.clear > 0.01 ? `<p class="note">${pct(P.clear)} of it is see-through; that's left out.</p>` : "") +
+      `<div class="sec"><span>Edges</span><small>tap one to copy it</small></div>
+       <div class="frame">
+         ${cell(k.tl, "", "Top left")}${cell(s.top, "", "Top")}${cell(k.tr, "", "Top right")}
+         ${cell(s.left, "side-l", "Left")}<div class="mid check"><img src="${src.url}" alt=""></div>${cell(s.right, "side-r", "Right")}
+         ${cell(k.bl, "", "Bottom left")}${cell(s.bottom, "", "Bottom")}${cell(k.br, "", "Bottom right")}
+       </div>
+       <div class="sws one" style="margin-top:10px">${swatch(e, "most of the edge", " · " + pct(e.p))}</div>
+       <p class="note">${solidBg ? (e.clear ? "The edge is mostly see-through, so it has no background to match." : `The edge is mostly ${hex(e.c)}, so that's probably its background. Pad uses it as the Edge colour.`) : "The edge is a mix of colours, so there's no single background colour; Pad's Edge colour uses the commonest one."}</p>`;
+    box.querySelectorAll("[data-copy-hex]").forEach((b) => b.addEventListener("click", () => b.dataset.copyHex === "transparent" ? toast("That part is see-through") : copy(b.dataset.copyHex, b.dataset.copyHex + " copied")));
+    const cssBtn = $("#cp-css"); if (cssBtn) cssBtn.addEventListener("click", () => copy(P.main.map((m, i) => `--colour-${i + 1}: ${hex(m.c)};`).join("\n"), "CSS variables copied"));
+    const listBtn = $("#cp-list"); if (listBtn) listBtn.addEventListener("click", () => copy(P.main.map((m) => hex(m.c)).join(", "), "Colours copied"));
+  }
+
+  // ---- tap the picture to pick a colour ----
+  let picker = null;
+  $("#pic").addEventListener("click", (e) => {
+    const pic = e.currentTarget; if (!out || !pic.naturalWidth) return;
+    const r = pic.getBoundingClientRect(), nw = pic.naturalWidth, nh = pic.naturalHeight;
+    const s = Math.min(r.width / nw, r.height / nh), ox = (r.width - nw * s) / 2, oy = (r.height - nh * s) / 2;   // object-fit: contain
+    const px = Math.floor((e.clientX - r.left - ox) / s), py = Math.floor((e.clientY - r.top - oy) / s);
+    if (px < 0 || py < 0 || px >= nw || py >= nh) return;
+    if (!picker) { picker = document.createElement("canvas").getContext("2d", { willReadFrequently: true }); picker.canvas.width = nw; picker.canvas.height = nh; picker.drawImage(pic, 0, 0, nw, nh); }
+    const [R, G, B, A] = picker.getImageData(px, py, 1, 1).data;
+    const col = A < 8 ? { clear: true, c: [0, 0, 0] } : { c: [R, G, B] };
+    const box = $("#picked");
+    box.innerHTML = swatch(col, `at ${px}, ${py}`, col.clear ? "" : ` · rgb(${R} ${G} ${B}${A < 255 ? " / " + (A / 255).toFixed(2) : ""})`) + `<span>Tap again to pick another.</span>`;
+    box.querySelector(".sw").addEventListener("click", () => col.clear ? toast("That part is see-through") : copy(hex(col.c), hex(col.c) + " copied"));
+    if (!col.clear) copy(hex(col.c), hex(col.c) + " copied");
+  });
+
+  show();
+})();
+</script>
+</body>
+</html>
