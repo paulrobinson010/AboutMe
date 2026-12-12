@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#07080f">
-<title>Beam. — phone to PC</title>
-<meta name="description" content="Send screenshots, photos and files between your phone and your computer: scan a code and they beam across, encrypted. Nothing is kept anywhere.">
+<title>Beam. — device to device</title>
+<meta name="description" content="Send screenshots, photos and files between any two devices, phone, tablet or computer: scan a code and they beam across, encrypted. Nothing is kept anywhere.">
 <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
 <link rel="stylesheet" href="kit.css">
@@ -76,15 +76,15 @@
 <div class="wrap">
   <div class="top"><a class="back" href="../work.html">&larr; Work.</a><span class="live" id="live"><i></i><b>OFFLINE</b></span></div>
   <h1>Beam<span>.</span></h1>
-  <p class="sub" id="sub">Phone to PC in a scan. Open this on your computer, scan the code with your phone, then send screenshots and photos across. It works the other way too.</p>
+  <p class="sub" id="sub">Device to device in a scan. Open this on one device, scan the code with the other, then send screenshots, photos and files either way.</p>
 
-  <!-- the computer (or whoever opened it first): a code to scan, somewhere to drop files -->
+  <!-- whoever opened it first: a code to scan, somewhere to drop files -->
   <div class="grid host" id="host" hidden>
     <section class="card pair" id="pair">
       <div id="pair-wait">
-        <h2>Scan with your phone</h2>
-        <p>Point your phone's camera at the code and open the link.</p>
-        <div class="qr" id="qr" aria-label="QR code to pair your phone"></div>
+        <h2>Scan with your other device</h2>
+        <p>Point its camera at the code and open the link.</p>
+        <div class="qr" id="qr" aria-label="QR code to pair another device"></div>
         <p class="or">No camera handy? Send yourself the link:</p>
         <div class="row send">
           <a class="btn small" id="send-wa" target="_blank" rel="noopener"><span aria-hidden="true">&#128172;</span> WhatsApp</a>
@@ -100,27 +100,27 @@
           <rect x="8" y="18" width="24" height="44" rx="5" stroke="#39ff88" stroke-width="3"/>
           <rect x="62" y="12" width="50" height="34" rx="4" stroke="#25e3ee" stroke-width="3"/><path d="M78 58h18M87 46v12" stroke="#25e3ee" stroke-width="3"/>
           <circle class="dot" cx="20" cy="36" r="4" fill="#ffd23f"/></svg></div>
-        <h2>Phone connected</h2>
-        <p id="pair-note">Send from your phone and it lands below.</p>
-        <div class="row"><button class="btn small" id="unpair">Pair a different phone</button></div>
+        <h2>Paired</h2>
+        <p id="pair-note">Send from your other device and it lands below.</p>
+        <div class="row"><button class="btn small" id="unpair">Pair a different device</button></div>
       </div>
     </section>
     <section class="drop off" id="drop">
       <div>
-        <b>Send to your phone</b>
+        <b>Send to your other device</b>
         <p class="note">Drop files here, paste a screenshot (<kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>V</kbd>), or</p>
         <label class="pick" style="margin-top:12px"><input type="file" id="pick-host" multiple>Choose files</label>
-        <p class="note" id="drop-note">Pair your phone first.</p>
+        <p class="note" id="drop-note">Pair a device first.</p>
       </div>
     </section>
   </div>
 
-  <!-- the phone: one big button -->
+  <!-- whoever scanned the code: one big button (and drop or paste on a computer) -->
   <div class="phone" id="phone" hidden>
-    <div class="state" id="phone-wait"><b>Joining…</b><p>Connecting to your computer.</p></div>
+    <div class="state" id="phone-wait"><b>Joining…</b><p>Connecting to the other device.</p></div>
     <div id="phone-go" hidden>
-      <label class="pick big" style="margin-top:18px"><input type="file" id="pick-phone" multiple>&#128247; Send photos &amp; files</label>
-      <p class="tips">Screenshots, photos, videos or any file. Keep this page open while they send.</p>
+      <label class="pick big" style="margin-top:18px"><input type="file" id="pick-phone" multiple>&#128228; Send photos &amp; files</label>
+      <p class="tips">Screenshots, photos, videos or any file. On a computer you can drop or paste them here too. Keep this page open while they send.</p>
     </div>
   </div>
 
@@ -143,9 +143,9 @@
   if (!window.Duo || !Duo.ok()) { $("#sub").textContent = "This browser can't do Beam (it needs WebCrypto). Try a newer one."; return; }
 
   // ---- which end are we? -------------------------------------------------------------
-  // #j=room.key      a fresh scan: we're the phone (a new id, then it becomes #g=…)
-  // #g=room.key.me   the phone, after a reload
-  // #h=room.key.me   the computer, after a reload
+  // #j=room.key      a fresh scan: we're the guest (a new id, then it becomes #g=…)
+  // #g=room.key.me   the guest, after a reload
+  // #h=room.key.me   the host (showed the code), after a reload
   const H = location.hash.match(/^#([jgh])=([A-Za-z0-9_-]{16,64})\.([A-Za-z0-9_-]{43})(?:\.([A-Za-z0-9_-]{6,16}))?$/);
   let role, room, me;
   const setHash = () => history.replaceState(null, "", "#" + (role === "host" ? "h" : "g") + "=" + room.r + "." + room.k + "." + me);
@@ -155,7 +155,7 @@
 
   let duo = null, st = { sock: "off", peer: false, paired: false, full: false };
   const start = () => {
-    duo = Duo.connect({ room, role, me, onMsg, onState: (s) => { st = s; paint(); if (s.peer) pump(); }, onPeer: () => { paint(); toast(role === "host" ? "Phone connected" : "Connected"); } });
+    duo = Duo.connect({ room, role, me, onMsg, onState: (s) => { st = s; paint(); if (s.peer) pump(); }, onPeer: () => { paint(); toast(role === "host" ? "Device connected" : "Connected"); } });
     paint();
   };
   const newRoom = async () => { if (duo) duo.stop(); duo = null; room = await Duo.newRoom(); setHash(); Duo.qr($("#qr"), Duo.joinUrl(room)); sendLinks(); start(); };
@@ -165,22 +165,22 @@
   else { role = "host"; me = Duo.id(6); newRoom(); }
 
   // ---- the screen ----------------------------------------------------------------------
-  function paired() { return !!(room && room.peer); }   // (a declaration: the phone paints before we get here)
+  function paired() { return !!(room && room.peer); }   // (a declaration: the guest paints before we get here)
   function paint() {
     const live = st.sock === "on" && st.peer;
     $("#live").classList.toggle("on", live);
-    $("#live b").textContent = live ? "LIVE" : st.sock !== "on" ? (st.sock === "connecting" ? "CONNECTING" : "OFFLINE") : paired() ? (role === "host" ? "PHONE AWAY" : "PC AWAY") : "WAITING";
+    $("#live b").textContent = live ? "LIVE" : st.sock !== "on" ? (st.sock === "connecting" ? "CONNECTING" : "OFFLINE") : paired() ? "OTHER AWAY" : "WAITING";
     $("#host").hidden = role !== "host"; $("#phone").hidden = role !== "guest";
     if (role === "host") {
       $("#pair-wait").hidden = paired(); $("#pair-done").hidden = !paired();
       $("#drop").classList.toggle("off", !paired());
-      $("#drop-note").textContent = paired() ? (live ? "They'll arrive on your phone." : "Your phone's away: they'll send when it's back.") : "Pair your phone first.";
-      $("#pair-note").textContent = live ? "Send from your phone and it lands below." : "Your phone's gone quiet. Open Beam on it again and it'll reconnect.";
+      $("#drop-note").textContent = paired() ? (live ? "They'll arrive on your other device." : "Your other device is away: they'll send when it's back.") : "Pair a device first.";
+      $("#pair-note").textContent = live ? "Send from your other device and it lands below." : "Your other device has gone quiet. Open Beam on it again and it'll reconnect.";
     } else {
       const ok = paired() || st.peer;
       $("#phone-wait").hidden = ok && !st.full; $("#phone-go").hidden = !ok || st.full;
-      if (st.full) $("#phone-wait").innerHTML = "<b>Already paired</b><p>That code's in use by another phone. Press “New code” on your computer and scan again.</p>";
-      $("#sub").textContent = ok ? "Connected to your computer. Pick what to send and it'll appear there." : "Connecting to your computer…";
+      if (st.full) $("#phone-wait").innerHTML = "<b>Already paired</b><p>That code's in use by another device. Press “New code” on the device showing it and scan again.</p>";
+      $("#sub").textContent = ok ? "Connected. Pick what to send and it'll appear on your other device." : "Connecting to your other device…";
     }
   }
 
@@ -191,7 +191,7 @@
   const holdAwake = async (on) => { try { if (on && !wake && navigator.wakeLock) wake = await navigator.wakeLock.request("screen"); if (!on && wake) { wake.release(); wake = null; } } catch (_) {} };
 
   const send = (files) => {
-    if (!paired()) return toast(role === "host" ? "Pair your phone first" : "Not connected yet");
+    if (!paired()) return toast(role === "host" ? "Pair a device first" : "Not connected yet");
     for (const f of files) {
       if (f.size > MAX) { toast(f.name + " is over 100 MB"); continue; }
       const it = { id: Duo.id(6), file: f, name: f.name || "file", type: f.type || "application/octet-stream", size: f.size, n: Math.max(1, Math.ceil(f.size / CH)), next: 0, acked: 0, head: false, last: Date.now() };
@@ -298,7 +298,7 @@
       const c = document.createElement("button"); c.className = "btn small go"; c.textContent = "Copy"; c.onclick = () => copyImage(it); acts.appendChild(c);
     }
     const s = document.createElement("button"); s.className = "btn small" + (acts.children.length ? "" : " go"); s.textContent = "Save"; s.onclick = () => download(it.name, it.blob); acts.appendChild(s);
-    if (navigator.share && navigator.canShare && role === "guest") {
+    if (navigator.share && navigator.canShare && matchMedia("(pointer: coarse)").matches) {
       const sh = document.createElement("button"); sh.className = "btn small"; sh.textContent = "Share";
       sh.onclick = async () => { const f = new File([it.blob], it.name, { type: it.type }); try { if (navigator.canShare({ files: [f] })) await navigator.share({ files: [f] }); } catch (_) {} };
       acts.appendChild(sh);
@@ -322,9 +322,9 @@
   $("#pick-phone").addEventListener("change", takeFiles);
   $("#pick-host").addEventListener("change", takeFiles);
   const drop = $("#drop");
-  addEventListener("dragover", (e) => { if (role !== "host") return; e.preventDefault(); drop.classList.add("over"); });
+  addEventListener("dragover", (e) => { e.preventDefault(); if (role === "host") drop.classList.add("over"); });
   addEventListener("dragleave", (e) => { if (!e.relatedTarget) drop.classList.remove("over"); });
-  addEventListener("drop", (e) => { if (role !== "host") return; e.preventDefault(); drop.classList.remove("over"); const fs = [...(e.dataTransfer.files || [])]; if (fs.length) send(fs); });
+  addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); const fs = [...(e.dataTransfer.files || [])]; if (fs.length) send(fs); });
   addEventListener("paste", (e) => {
     const fs = [...(e.clipboardData && e.clipboardData.files || [])];
     if (!fs.length) return;
@@ -335,13 +335,13 @@
   // the same link by WhatsApp, text or email (the key's in the # part, which web servers never see)
   function sendLinks() {
     if (!room) return;
-    const url = Duo.joinUrl(room), msg = "Beam: open this on your phone to pair it with my computer " + url;
+    const url = Duo.joinUrl(room), msg = "Beam: open this on the device you want to pair " + url;
     $("#send-wa").href = "https://wa.me/?text=" + encodeURIComponent(msg);
     $("#send-sms").href = "sms:?&body=" + encodeURIComponent(msg);
     $("#send-mail").href = "mailto:?subject=" + encodeURIComponent("Beam link") + "&body=" + encodeURIComponent(msg);
   }
   $("#send-share").hidden = !navigator.share;
-  $("#send-share").addEventListener("click", () => room && Duo.share(Duo.joinUrl(room), "Beam: pair your phone", toast));
+  $("#send-share").addEventListener("click", () => room && Duo.share(Duo.joinUrl(room), "Beam: pair a device", toast));
   $("#new-code").addEventListener("click", () => newRoom());
   $("#unpair").addEventListener("click", () => newRoom());
   $("#save-all").addEventListener("click", async () => { for (const it of done) { download(it.name, it.blob); await new Promise((r) => setTimeout(r, 350)); } });
