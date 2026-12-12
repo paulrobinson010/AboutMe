@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#07080f">
+<title>Encode. — Base64, URL, HTML entities, hex</title>
+<meta name="description" content="Encode and decode Base64, Base64URL, URL escapes, HTML entities, hex and Unicode escapes. Turn files into data URIs and back. Runs in your browser; nothing is sent anywhere.">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<link rel="stylesheet" href="kit.css">
+<style>
+  .bar + .bar { margin-top: 10px; }
+  .sec { margin-top: 34px; color: var(--muted); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+  .sec + .panes { margin-top: 10px; }
+  .foot-warn { color: var(--gold); }
+  .foot-bad { color: #ffb3bb; }
+
+  /* the file corner: smaller boxes than the main panes */
+  .panes.two.files textarea.code { height: 150px; min-height: 110px; }
+  .panes.two.files #b64f { flex: 1; }   /* fill the pane when its neighbour is taller */
+  .drop { display: grid; place-items: center; gap: 4px; margin: 12px; padding: 26px 14px; border: 1.5px dashed var(--line-2); border-radius: 12px; color: var(--muted); text-align: center; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+  .drop b { color: var(--ink); }
+  .drop:hover, .drop.over { border-color: var(--c); background: color-mix(in srgb, var(--c) 7%, transparent); }
+  .drop.has { padding: 12px 14px; }
+  .fmeta { display: flex; gap: 12px; align-items: center; padding: 0 14px 12px; min-width: 0; }
+  .fmeta dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 0.85rem; min-width: 0; }
+  .fmeta dt { color: var(--faint); }
+  .fmeta dd { font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; min-width: 0; }
+  .thumb { flex: none; width: 72px; height: 72px; object-fit: contain; border-radius: 10px; border: 1px solid var(--line); background: repeating-conic-gradient(#1a1d2b 0 25%, #11131e 0 50%) 0 0 / 14px 14px; }
+  .fbtns { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); }
+  .fbtns .field { flex: 1 1 180px; }
+  .fbtns .field input { flex: 1; width: 100%; }
+  .b64prev { display: flex; gap: 12px; align-items: center; padding: 10px 14px 0; }
+</style>
+</head>
+<body style="--c: var(--cyan)">
+<div class="wrap">
+  <div class="top"><a class="back" href="../work.html">&larr; Work.</a><span class="priv">Runs in your browser</span></div>
+  <h1>Encode<span>.</span></h1>
+  <p class="sub">Base64, URL, HTML entities, hex and Unicode escapes, both ways. Text is UTF-8 throughout, so accents and emoji survive the round trip.</p>
+
+  <div class="bar">
+    <div class="seg" id="codec" role="group" aria-label="Encoding">
+      <button data-v="b64">Base64</button>
+      <button data-v="b64url">Base64URL</button>
+      <button data-v="url">URL</button>
+      <button data-v="html">HTML entities</button>
+      <button data-v="hex">Hex</button>
+      <button data-v="uni">Unicode escapes</button>
+    </div>
+  </div>
+  <div class="bar">
+    <div class="seg" id="dir" role="group" aria-label="Direction">
+      <button data-v="enc">Encode</button>
+      <button data-v="dec">Decode</button>
+    </div>
+    <!-- options: data-codec says which codecs show it, data-dir limits it to one direction -->
+    <label class="opt" data-codec="b64" data-dir="enc"><input type="checkbox" id="wrap76"> Wrap at 76</label>
+    <label class="field" data-codec="url">As
+      <select id="urlmode"><option value="comp">A component (encodeURIComponent)</option><option value="uri">A whole URL (encodeURI)</option></select>
+    </label>
+    <label class="opt" data-codec="url"><input type="checkbox" id="plus"> + for spaces (forms)</label>
+    <label class="opt" data-codec="html" data-dir="enc"><input type="checkbox" id="htmlall"> Also all non-ASCII as &amp;#x…;</label>
+    <label class="field" data-codec="hex" data-dir="enc">Separator
+      <select id="hexsep"><option value="">None</option><option value=" ">Space</option><option value=":">Colon</option></select>
+    </label>
+    <label class="opt" data-codec="hex" data-dir="enc"><input type="checkbox" id="hexup"> UPPER</label>
+    <label class="opt" data-codec="uni" data-dir="enc"><input type="checkbox" id="unibrace"> \u{…} for emoji, not surrogate pairs</label>
+  </div>
+
+  <div class="panes two">
+    <section class="pane">
+      <div class="pane-head"><span class="name" id="in-name">Text</span>
+        <button class="btn small" id="sample">Sample</button>
+        <button class="btn small" data-paste="#in">Paste</button>
+        <button class="btn small" data-clear="#in">Clear</button>
+      </div>
+      <textarea class="code wrapit" id="in" spellcheck="false" autocomplete="off" placeholder="Type or paste here"></textarea>
+      <div class="pane-foot" id="in-foot"></div>
+    </section>
+    <section class="pane">
+      <div class="pane-head"><span class="name" id="out-name">Encoded</span>
+        <button class="btn small" id="swap" title="Use the output as the input and flip the direction">&#8644; Swap</button>
+        <button class="btn small" id="save">Save</button>
+        <button class="btn small go" data-copy="#out">Copy</button>
+      </div>
+      <textarea class="code wrapit" id="out" readonly spellcheck="false" placeholder="The result shows here as you type"></textarea>
+      <div class="pane-foot" id="out-foot"></div>
+    </section>
+  </div>
+  <div class="err" id="err" hidden></div>
+
+  <h2 class="sec">Files</h2>
+  <div class="panes two files">
+    <section class="pane" id="fpane">
+      <div class="pane-head"><span class="name">File &rarr; Base64</span>
+        <button class="btn small" id="fclear" hidden>Clear</button>
+      </div>
+      <input type="file" id="file" hidden>
+      <label class="drop" id="drop" for="file"><span><b>Drop a file here</b> or tap to choose one</span><span class="note" style="margin:0">Any kind. It's read right here and never uploaded.</span></label>
+      <div id="fout" hidden>
+        <div class="fmeta">
+          <img class="thumb" id="thumb" alt="Preview" hidden>
+          <dl><dt>Name</dt><dd id="fn"></dd><dt>Size</dt><dd id="fs"></dd><dt>Type</dt><dd id="ft"></dd></dl>
+        </div>
+        <textarea class="code wrapit" id="duri" readonly spellcheck="false" aria-label="Data URI"></textarea>
+        <div class="fbtns">
+          <button class="btn small go" id="cp-uri">Copy data URI</button>
+          <button class="btn small" id="cp-b64">Copy Base64 only</button>
+          <button class="btn small" id="use-b64">Use as input</button>
+        </div>
+      </div>
+      <div class="pane-foot" id="ffoot"></div>
+    </section>
+    <section class="pane">
+      <div class="pane-head"><span class="name">Base64 &rarr; file</span>
+        <button class="btn small" data-paste="#b64f">Paste</button>
+        <button class="btn small" data-clear="#b64f">Clear</button>
+      </div>
+      <textarea class="code wrapit" id="b64f" spellcheck="false" autocomplete="off" placeholder="Paste Base64 or a data: URI to turn it back into a file"></textarea>
+      <div class="b64prev" id="b64prev" hidden><img class="thumb" id="thumb2" alt="Preview"></div>
+      <div class="fbtns">
+        <label class="field">Name <input id="fname" value="file.bin" autocomplete="off" spellcheck="false"></label>
+        <button class="btn go" id="fsave">Save file</button>
+      </div>
+      <div class="pane-foot" id="b64foot"></div>
+    </section>
+  </div>
+  <p class="foot">Nothing you paste leaves this page.</p>
+</div>
+<script src="kit.js"></script>
+<script>
+(() => {
+  const { $, $$, seg, utf8, fromUtf8, bytes, fmtBytes, debounce, n, copy, toast, download, readFile } = Kit;
+  const inp = $("#in"), out = $("#out"), err = $("#err");
+  const fail = (msg) => { throw new Error(msg); };
+
+  /* ---------- bytes ⇄ Base64 ---------- */
+  const toB64 = (b) => {   // in chunks, so big files don't blow the argument limit
+    let s = "";
+    for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+    return btoa(s);
+  };
+  // forgiving: whitespace and newlines, missing padding, either alphabet, even a data: URI prefix
+  const fromB64 = (s) => {
+    let t = s.trim();
+    const uri = /^data:([^,]*?)(;base64)?,/i.exec(t);
+    let mime = "";
+    if (uri) { if (!uri[2]) fail("That data: URI isn't Base64 (it has no ;base64 marker)"); mime = uri[1]; t = t.slice(uri[0].length); }
+    const bad = /[^A-Za-z0-9+/=_\-\s]/.exec(t);
+    if (bad) fail(`“${bad[0]}” at character ${bad.index + 1} isn't a Base64 character`);
+    t = t.replace(/\s+/g, "");
+    const url = /[-_]/.test(t);
+    if (url && /[+/]/.test(t)) fail("It mixes Base64 (+ /) and Base64URL (- _) characters");
+    t = t.replace(/=+$/, "");
+    if (t.includes("=")) fail("“=” padding can only come at the very end");
+    if (t.length % 4 === 1) fail("The length is one character off: it looks cut short");
+    t = t.replace(/-/g, "+").replace(/_/g, "/");
+    const bin = atob(t + "=".repeat((4 - (t.length % 4)) % 4));
+    const b = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+    return { bytes: b, url, mime };
+  };
+  const wrap = (s, w) => s.replace(new RegExp(`(.{${w}})(?=.)`, "g"), "$1\n");
+
+  const hex2 = (x) => x.toString(16).padStart(2, "0");
+  // a classic hex dump: offset, 16 bytes, and the printable ASCII
+  const hexdump = (b, max = 65536) => {
+    const lines = [];
+    for (let o = 0; o < Math.min(b.length, max); o += 16) {
+      const row = b.subarray(o, o + 16);
+      let h = "";
+      for (let i = 0; i < 16; i++) h += (i < row.length ? hex2(row[i]) : "  ") + (i === 7 ? "  " : " ");
+      lines.push(o.toString(16).padStart(8, "0") + "  " + h + " |" + String.fromCharCode(...[...row].map((c) => c >= 32 && c < 127 ? c : 46)) + "|");
+    }
+    if (b.length > max) lines.push(`… and ${n(b.length - max, "more byte")}`);
+    return lines.join("\n");
+  };
+
+  /* ---------- URL ---------- */
+  const urlDec = (s, whole, plus) => {
+    if (plus) s = s.replace(/\+/g, " ");
+    const m = /%(?![0-9a-fA-F]{2})/.exec(s);
+    if (m) fail(`Bad % sequence at character ${m.index + 1}: “${s.slice(m.index, m.index + 3)}”\n% must be followed by two hex digits. A literal % is written %25.`);
+    try { return whole ? decodeURI(s) : decodeURIComponent(s); }
+    catch (_) {
+      // the escapes are well-formed but the bytes aren't UTF-8: find the run that breaks
+      const re = /(?:%[0-9a-fA-F]{2})+/g; let r;
+      while ((r = re.exec(s))) { try { decodeURIComponent(r[0]); } catch (_) { fail(`The escapes at character ${r.index + 1} (“${r[0].slice(0, 30)}${r[0].length > 30 ? "…" : ""}”) aren't valid UTF-8`); } }
+      fail("Couldn't decode that");
+    }
+  };
+
+  /* ---------- HTML entities ---------- */
+  const NEEDED = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+  const htmlEnc = (s, all) => {
+    let o = "";
+    for (const ch of s) { const cp = ch.codePointAt(0); o += NEEDED[ch] || (all && cp > 126 ? "&#x" + cp.toString(16).toUpperCase() + ";" : ch); }
+    return o;
+  };
+  // a <textarea>'s contents are parsed as RCDATA: entities are decoded, tags stay as text, nothing runs
+  const ta = document.createElement("textarea");
+  const unent = (s) => { ta.innerHTML = s; return ta.value; };
+  const ENT = /&(?:#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);?/g;
+  const htmlDec = (s) => {
+    const found = s.match(ENT) || [];
+    const unknown = [...new Set(found.filter((e) => e.endsWith(";") && unent(e) === e))];
+    return { text: unent(s), count: found.length - found.filter((e) => unknown.includes(e)).length, unknown };
+  };
+
+  /* ---------- hex ---------- */
+  const hexDec = (s) => {
+    const t = s.replace(/0x|\\x/gi, "").replace(/[\s:,\-]/g, "");
+    const bad = /[^0-9a-fA-F]/.exec(t);
+    if (bad) fail(`“${bad[0]}” isn't a hex digit`);
+    if (t.length % 2) fail(`That's ${n(t.length, "hex digit")}: an odd number, so one is missing`);
+    const b = new Uint8Array(t.length / 2);
+    for (let i = 0; i < b.length; i++) b[i] = parseInt(t.substr(i * 2, 2), 16);
+    return b;
+  };
+
+  /* ---------- Unicode escapes ---------- */
+  const u4 = (c) => "\\u" + c.toString(16).toUpperCase().padStart(4, "0");
+  const uniEnc = (s, brace) => {
+    let o = "";
+    for (const ch of s) {
+      const cp = ch.codePointAt(0);
+      if (ch === "\\") o += "\\\\";                       // so a literal A in the text survives the round trip
+      else if ((cp >= 0x20 && cp < 0x7f) || ch === "\n" || ch === "\t") o += ch;
+      else if (cp > 0xffff) o += brace ? "\\u{" + cp.toString(16).toUpperCase() + "}" : u4(ch.charCodeAt(0)) + u4(ch.charCodeAt(1));
+      else o += u4(cp);
+    }
+    return o;
+  };
+  const SIMPLE = { n: "\n", r: "\r", t: "\t", b: "\b", f: "\f", 0: "\0", "\\": "\\", '"': '"', "'": "'", "/": "/" };
+  const uniDec = (s) => {
+    let o = "", i = 0, count = 0;
+    for (;;) {
+      const j = s.indexOf("\\", i);
+      if (j < 0) { o += s.slice(i); break; }
+      o += s.slice(i, j); i = j;
+      const r = s.slice(i, i + 12); let m;
+      if ((m = /^\\u\{([0-9a-fA-F]{1,6})\}/.exec(r))) {
+        const cp = parseInt(m[1], 16);
+        if (cp > 0x10ffff) fail(`${m[0]} at character ${i + 1} is beyond the last code point (10FFFF)`);
+        o += String.fromCodePoint(cp);
+      }
+      else if ((m = /^\\u([0-9a-fA-F]{4})/.exec(r))) o += String.fromCharCode(parseInt(m[1], 16));   // surrogate halves pair up by themselves
+      else if ((m = /^\\U([0-9a-fA-F]{8})/.exec(r))) { const cp = parseInt(m[1], 16); if (cp > 0x10ffff) fail(`${m[0]} at character ${i + 1} is beyond 10FFFF`); o += String.fromCodePoint(cp); }
+      else if ((m = /^\\x([0-9a-fA-F]{2})/.exec(r))) o += String.fromCharCode(parseInt(m[1], 16));
+      else if ((m = /^\\([nrtbf0\\"'/])/.exec(r))) o += SIMPLE[m[1]];
+      else if (/^\\[uxU]/.test(r)) fail(`Bad escape at character ${i + 1}: “${r.slice(0, 8)}”\nExpected \\uXXXX (4 hex digits), \\u{X…}, \\UXXXXXXXX or \\xXX.`);
+      else { o += "\\"; i++; continue; }                    // some other backslash: leave it be
+      i += m[0].length; count++;
+    }
+    return { text: o, count, lone: /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(o) };
+  };
+
+  /* ---------- the main box ---------- */
+  const codecSeg = seg($("#codec"), () => run(), "b64");
+  const dirSeg = seg($("#dir"), () => run(), "enc");
+  const NAMES = { b64: "Base64", b64url: "Base64URL", url: "URL-encoded", html: "HTML", hex: "Hex", uni: "Escaped" };
+  let lastBytes = null;    // the decoded bytes when they aren't text, for Save and the file box
+
+  // → { text, info: [[cls, words]…], binary? }
+  const convert = (text, codec, dir) => {
+    const info = [];
+    if (dir === "enc") {
+      if (codec === "b64" || codec === "b64url") {
+        const b = utf8(text);
+        let o = toB64(b);
+        if (codec === "b64url") o = o.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+        else if ($("#wrap76").checked) o = wrap(o, 76);
+        info.push(["", `${n(b.length, "byte")} in → ${n(o.replace(/\n/g, "").length, "char")} out`]);
+        return { text: o, info };
+      }
+      if (codec === "url") {
+        let o = $("#urlmode").value === "uri" ? encodeURI(text) : encodeURIComponent(text);
+        if ($("#plus").checked) o = o.replace(/%20/g, "+");
+        return { text: o, info };
+      }
+      if (codec === "html") return { text: htmlEnc(text, $("#htmlall").checked), info };
+      if (codec === "hex") {
+        let o = [...utf8(text)].map(hex2).join($("#hexsep").value);
+        if ($("#hexup").checked) o = o.toUpperCase();
+        info.push(["", n(bytes(text), "byte")]);
+        return { text: o, info };
+      }
+      return { text: uniEnc(text, $("#unibrace").checked), info };
+    }
+    // decode
+    if (codec === "b64" || codec === "b64url") {
+      const r = fromB64(text);
+      if (r.url && codec === "b64") info.push(["foot-warn", "Base64URL alphabet spotted (- _)"]);
+      if (r.mime) info.push(["", `data: URI · ${r.mime || "no type"}`]);
+      try { const s = fromUtf8(r.bytes); info.push(["ok", `${n(r.bytes.length, "byte")} · valid UTF-8 ✓`]); return { text: s, info }; }
+      catch (_) {
+        info.push(["foot-warn", `${n(r.bytes.length, "byte")} · not UTF-8 text, so here's a hex dump`]);
+        return { text: hexdump(r.bytes), info, binary: r.bytes };
+      }
+    }
+    if (codec === "url") {
+      const o = urlDec(text, $("#urlmode").value === "uri", $("#plus").checked);
+      if ($("#urlmode").value === "uri" && /%[0-9a-fA-F]{2}/.test(o)) info.push(["", "decodeURI keeps reserved escapes like %2F and %3F"]);
+      return { text: o, info };
+    }
+    if (codec === "html") {
+      const r = htmlDec(text);
+      info.push(["", n(r.count, "entity", "entities") + " decoded"]);
+      if (r.unknown.length) info.push(["foot-warn", "unknown, left as is: " + r.unknown.slice(0, 4).join(" ")]);
+      return { text: r.text, info };
+    }
+    if (codec === "hex") {
+      const b = hexDec(text);
+      try { const s = fromUtf8(b); info.push(["ok", `${n(b.length, "byte")} · valid UTF-8 ✓`]); return { text: s, info }; }
+      catch (_) { info.push(["foot-warn", `${n(b.length, "byte")} · not valid UTF-8: bad bytes show as �`]); return { text: new TextDecoder().decode(b), info, binary: b }; }
+    }
+    const r = uniDec(text);
+    info.push(["", n(r.count, "escape") + " decoded"]);
+    if (r.lone) info.push(["foot-warn", "has a lone surrogate (half of a pair is missing)"]);
+    return { text: r.text, info };
+  };
+
+  const foot = (el, parts) => { el.innerHTML = ""; parts.forEach(([cls, t]) => { const s = document.createElement("span"); s.className = cls; s.textContent = t; el.append(s); }); };
+
+  const run = () => {
+    const codec = codecSeg.get(), dir = dirSeg.get(), text = inp.value;
+    // only show the options that apply
+    $$("[data-codec]").forEach((el) => { el.hidden = !el.dataset.codec.split(" ").includes(codec) || (el.dataset.dir && el.dataset.dir !== dir); });
+    $("#in-name").textContent = dir === "enc" ? "Text" : NAMES[codec];
+    $("#out-name").textContent = dir === "enc" ? NAMES[codec] : "Text";
+    inp.placeholder = dir === "enc" ? "Type or paste text here" : `Paste ${NAMES[codec] === "Escaped" ? "escaped" : NAMES[codec]} text to decode`;
+    err.hidden = true; lastBytes = null;
+    foot($("#in-foot"), text ? [["", `${n([...text].length, "char")} · ${fmtBytes(bytes(text))}`]] : []);
+    if (!text) { out.value = ""; foot($("#out-foot"), []); return; }
+    try {
+      const r = convert(text, codec, dir);
+      out.value = r.text; lastBytes = r.binary || null;
+      foot($("#out-foot"), r.info.length ? r.info : [["", `${n([...r.text].length, "char")} · ${fmtBytes(bytes(r.text))}`]]);
+    } catch (e) {
+      out.value = ""; foot($("#out-foot"), []);
+      err.textContent = `Can't decode that as ${NAMES[codec] === "Escaped" ? "Unicode escapes" : NAMES[codec]}: ${e.message}`; err.hidden = false;
+    }
+  };
+
+  inp.addEventListener("input", debounce(run, 120));
+  $$("#wrap76, #urlmode, #plus, #htmlall, #hexsep, #hexup, #unibrace").forEach((el) => el.addEventListener("change", run));
+
+  const SAMPLE = "héllo 👋 — <b>Fish & chips</b>, 50% off? “Ta!”\nhttps://example.com/search?q=café au lait&lang=fr";
+  $("#sample").addEventListener("click", () => {
+    inp.value = dirSeg.get() === "enc" ? SAMPLE : convert(SAMPLE, codecSeg.get(), "enc").text;
+    run();
+  });
+  $("#swap").addEventListener("click", () => {
+    if (!out.value) return toast("Nothing to swap");
+    if (lastBytes) return toast("That isn't clean text: save it instead");
+    inp.value = out.value;
+    dirSeg.set(dirSeg.get() === "enc" ? "dec" : "enc");
+    inp.focus();
+  });
+  $("#save").addEventListener("click", () => {
+    if (lastBytes) return download("decoded.bin", new Blob([lastBytes], { type: "application/octet-stream" }));
+    if (!out.value) return toast("Nothing to save");
+    download(dirSeg.get() === "enc" ? "encoded.txt" : "decoded.txt", out.value);
+  });
+
+  /* ---------- file → Base64 ---------- */
+  let fileUri = "", fileB64 = "", thumbUrl = "";
+  const showFile = async (f) => {
+    if (!f) return;
+    $("#ffoot").textContent = "Reading…";
+    try { fileUri = await readFile(f, "dataurl"); }
+    catch (e) { $("#ffoot").textContent = "Couldn't read that file: " + e.message; return; }
+    // an empty file comes back as "data:" with no comma; make it a proper URI
+    if (!fileUri.includes(",")) fileUri = `data:${f.type || "application/octet-stream"};base64,`;
+    fileB64 = fileUri.slice(fileUri.indexOf(",") + 1);
+    $("#fn").textContent = f.name; $("#fs").textContent = `${fmtBytes(f.size)}${f.size >= 1024 ? ` (${n(f.size, "byte")})` : ""}`;
+    $("#ft").textContent = f.type || "unknown (sent as application/octet-stream)";
+    const BIG = 400000;   // keep the box snappy; Copy still gets the lot
+    $("#duri").value = fileUri.length > BIG ? fileUri.slice(0, BIG) + "\n… (cut short here so the page stays quick; Copy gets all of it)" : fileUri;
+    if (thumbUrl) URL.revokeObjectURL(thumbUrl);
+    thumbUrl = f.type.startsWith("image/") ? URL.createObjectURL(f) : "";
+    $("#thumb").hidden = !thumbUrl; if (thumbUrl) $("#thumb").src = thumbUrl;
+    $("#fout").hidden = false; $("#fclear").hidden = false; $("#drop").classList.add("has");
+    $("#ffoot").textContent = `Base64 is ${n(fileB64.length, "char")} · data URI ${fmtBytes(fileUri.length)}`;
+  };
+  $("#file").addEventListener("change", (e) => showFile(e.target.files[0]));
+  const drop = $("#drop");
+  ["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach((t) => drop.addEventListener(t, () => drop.classList.remove("over")));
+  drop.addEventListener("drop", (e) => { e.preventDefault(); showFile(e.dataTransfer.files[0]); });
+  $("#fclear").addEventListener("click", () => {
+    fileUri = fileB64 = ""; $("#file").value = ""; $("#fout").hidden = true; $("#fclear").hidden = true; $("#drop").classList.remove("has"); $("#ffoot").textContent = "";
+    if (thumbUrl) URL.revokeObjectURL(thumbUrl); thumbUrl = "";
+  });
+  $("#cp-uri").addEventListener("click", () => copy(fileUri, "Data URI copied"));
+  $("#cp-b64").addEventListener("click", () => copy(fileB64, "Base64 copied"));
+  $("#use-b64").addEventListener("click", () => {
+    if (fileB64.length > 2e6) return toast("Too big for the box: copy it instead");
+    inp.value = fileB64; codecSeg.set("b64", true); dirSeg.set("dec"); window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+
+  /* ---------- Base64 → file ---------- */
+  // a quick look at the first bytes, to guess the type when there's no data: URI to say
+  const sniff = (b) => {
+    const h = [...b.subarray(0, 12)].map(hex2).join(""), a = String.fromCharCode(...b.subarray(0, 12));
+    if (h.startsWith("89504e47")) return ["image/png", "png"];
+    if (h.startsWith("ffd8ff")) return ["image/jpeg", "jpg"];
+    if (a.startsWith("GIF8")) return ["image/gif", "gif"];
+    if (a.startsWith("RIFF") && a.slice(8) === "WEBP") return ["image/webp", "webp"];
+    if (a.startsWith("%PDF")) return ["application/pdf", "pdf"];
+    if (h.startsWith("504b0304")) return ["application/zip", "zip"];
+    if (h.startsWith("1f8b")) return ["application/gzip", "gz"];
+    if (/^\s*(<\?xml|<svg)/i.test(a) && fromUtf8Safe(b).includes("<svg")) return ["image/svg+xml", "svg"];
+    try { fromUtf8(b); return ["text/plain", "txt"]; } catch (_) { return ["application/octet-stream", "bin"]; }
+  };
+  const fromUtf8Safe = (b) => new TextDecoder().decode(b.subarray(0, 2048));
+  const EXT = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "image/svg+xml": "svg", "application/pdf": "pdf", "application/json": "json", "text/plain": "txt", "text/html": "html", "text/css": "css", "application/zip": "zip" };
+  let outFile = null, nameTouched = false, prevUrl = "";
+  $("#fname").addEventListener("input", () => { nameTouched = true; });
+  const b64file = () => {
+    const t = $("#b64f").value, f = $("#b64foot");
+    outFile = null; f.innerHTML = "";
+    if (prevUrl) { URL.revokeObjectURL(prevUrl); prevUrl = ""; } $("#b64prev").hidden = true;
+    if (!t.trim()) return;
+    let r;
+    try { r = fromB64(t); } catch (e) { foot(f, [["foot-bad", e.message]]); return; }
+    const [sMime, sExt] = sniff(r.bytes);
+    const mime = r.mime ? r.mime.split(";")[0] : sMime;
+    outFile = new Blob([r.bytes], { type: mime });
+    if (!nameTouched) $("#fname").value = "file." + (EXT[mime] || (r.mime ? mime.split("/")[1]?.replace(/[^a-z0-9]/gi, "") : sExt) || "bin");
+    if (mime.startsWith("image/")) { prevUrl = URL.createObjectURL(outFile); $("#thumb2").src = prevUrl; $("#b64prev").hidden = false; }
+    foot(f, [["ok", `${n(r.bytes.length, "byte")} (${fmtBytes(r.bytes.length)})`], ["", (r.mime ? "from the data: URI · " : "looks like ") + mime]]);
+  };
+  $("#b64f").addEventListener("input", debounce(b64file, 200));
+  $("#fsave").addEventListener("click", () => {
+    if (!outFile) return toast($("#b64f").value.trim() ? "Fix the Base64 first" : "Paste some Base64 first");
+    download($("#fname").value.trim() || "file.bin", outFile);
+  });
+
+  run();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#07080f">
+<title>Count. — characters &amp; words</title>
+<meta name="description" content="Count characters, words, sentences, lines and bytes as you type, with reading time and checks against tweet, SMS, meta description and title limits. Runs in your browser; nothing is sent anywhere.">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<link rel="stylesheet" href="kit.css">
+<style>
+  .panes.one { margin-top: 16px; }
+  .panes.one textarea.code { height: clamp(200px, 38svh, 420px); }
+  .stats { display: flex; flex-wrap: wrap; }          /* 9 tiles: let the last row stretch rather than leave holes */
+  .stat { flex: 1 1 140px; }
+  .stat b.small { font-size: 1.25rem; }
+
+  h2 { margin-top: 26px; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  h2 .opt { text-transform: none; letter-spacing: 0; font-weight: 500; }
+
+  /* limit checks: name · meter · number */
+  .limits { display: grid; gap: 8px; margin-top: 10px; }
+  .lim { display: grid; grid-template-columns: minmax(150px, 270px) 1fr minmax(9ch, auto); align-items: center; gap: 8px 14px; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); }
+  .lim .nm { font-weight: 700; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+  .lim .nm small { display: block; width: 100%; color: var(--faint); font-weight: 500; font-size: 0.78rem; }
+  .lim .num { font-family: var(--mono); font-size: 0.88rem; font-variant-numeric: tabular-nums; text-align: right; color: var(--muted); }
+  .lim .num b { color: var(--ink); font-weight: 700; }
+  .lim.over .num, .lim.over .num b { color: #ffb3bb; }
+  .lim .nm input.in { width: 6.5em; padding: 5px 8px; }
+  .lim .nm select.in { padding: 5px 8px; }
+  .meter { height: 8px; border-radius: 99px; background: rgba(255, 255, 255, 0.07); overflow: hidden; }
+  .meter i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--c); box-shadow: 0 0 10px color-mix(in srgb, var(--c) 60%, transparent); transition: width 0.2s var(--ease); }
+  .lim.near .meter i { background: var(--gold); box-shadow: none; }
+  .lim.over .meter i { background: var(--red); box-shadow: none; }
+  @media (max-width: 620px) {
+    .lim { grid-template-columns: 1fr auto; }
+    .lim .meter { grid-column: 1 / -1; grid-row: 2; }
+  }
+
+  /* top words */
+  .tops { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; margin-top: 10px; counter-reset: w; }
+  .tops li { position: relative; display: flex; justify-content: space-between; gap: 10px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); overflow: hidden; counter-increment: w; }
+  .tops li::before { content: counter(w); color: var(--faint); font-family: var(--mono); font-size: 0.8rem; min-width: 1.4em; align-self: center; }
+  .tops li span { flex: 1; overflow-wrap: anywhere; min-width: 0; }
+  .tops li b { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--c); }
+  .tops li i { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--c); opacity: 0.7; }
+</style>
+</head>
+<body style="--c: var(--cyan)">
+<div class="wrap">
+  <div class="top"><a class="back" href="../work.html">&larr; Work.</a><span class="priv">Runs in your browser</span></div>
+  <h1>Count<span>.</span></h1>
+  <p class="sub">Characters, words, sentences and bytes as you type, how long it takes to read, and whether it fits in a tweet, a text or a meta description.</p>
+
+  <div class="panes one">
+    <section class="pane">
+      <div class="pane-head"><span class="name">Your text</span>
+        <button class="btn small" id="sample">Sample</button>
+        <button class="btn small" data-paste="#in">Paste</button>
+        <button class="btn small" data-clear="#in">Clear</button>
+      </div>
+      <textarea class="code wrapit" id="in" spellcheck="true" autocomplete="off" placeholder="Type or paste some text…"></textarea>
+      <div class="pane-foot" id="foot"></div>
+    </section>
+  </div>
+
+  <div class="stats" id="stats">
+    <div class="stat"><b id="s-chars">0</b><span>Characters</span></div>
+    <div class="stat"><b id="s-nospace">0</b><span>No spaces</span></div>
+    <div class="stat"><b id="s-words">0</b><span>Words</span></div>
+    <div class="stat"><b id="s-lines">0</b><span>Lines</span></div>
+    <div class="stat"><b id="s-sent">0</b><span>Sentences</span></div>
+    <div class="stat" title="Blocks separated by a blank line (or non-empty lines, if there are no blank lines)"><b id="s-paras">0</b><span>Paragraphs</span></div>
+    <div class="stat"><b id="s-bytes">0</b><span>UTF-8 bytes</span></div>
+    <div class="stat" title="At about 238 words a minute"><b id="s-read" class="small">0 sec</b><span>Reading time</span></div>
+    <div class="stat" title="At about 150 words a minute"><b id="s-speak" class="small">0 sec</b><span>Speaking time</span></div>
+  </div>
+
+  <h2>Limits</h2>
+  <div class="limits">
+    <div class="lim" id="l-tweet"><div class="nm">Tweet / X post<small>links count as 23, emoji and CJK as 2</small></div><div class="meter"><i></i></div><div class="num"></div></div>
+    <div class="lim" id="l-sms"><div class="nm">SMS<small id="sms-note">GSM-7: 160, or 153 per part</small></div><div class="meter"><i></i></div><div class="num"></div></div>
+    <div class="lim" id="l-meta"><div class="nm">Meta description<small>Google shows about 155</small></div><div class="meter"><i></i></div><div class="num"></div></div>
+    <div class="lim" id="l-title"><div class="nm">Page title<small>Google shows about 60</small></div><div class="meter"><i></i></div><div class="num"></div></div>
+    <div class="lim" id="l-custom"><div class="nm">
+        <input class="in" type="number" id="cl" min="1" max="10000000" value="500" aria-label="Custom limit">
+        <select class="in" id="cu" aria-label="Count"><option value="c">characters</option><option value="w">words</option></select>
+        <small>your own limit</small></div><div class="meter"><i></i></div><div class="num"></div></div>
+  </div>
+
+  <div id="tops-wrap" hidden>
+    <h2>Top words <label class="opt"><input type="checkbox" id="stop" checked> Skip common words</label></h2>
+    <ol class="tops" id="tops"></ol>
+  </div>
+
+  <p class="foot">Nothing you paste leaves this page.</p>
+</div>
+<script src="kit.js"></script>
+<script>
+(() => {
+  const { $, debounce, bytes, n } = Kit;
+  const inp = $("#in");
+
+  // user-perceived characters: "👍🏽" and "é" (e + accent) are one each
+  const gseg = window.Intl && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+  const sseg = window.Intl && Intl.Segmenter ? new Intl.Segmenter("en", { granularity: "sentence" }) : null;
+  const graphemes = (s) => gseg ? Array.from(gseg.segment(s), (x) => x.segment) : Array.from(s);
+
+  // a word: a run of letters/digits that may hold an apostrophe, hyphen or dot ("don't", "e-mail", "3.14"),
+  // a number with thousands commas, or a single Chinese/Japanese character (no spaces between those words)
+  const CJK = "\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}";
+  const W = `(?:(?![${CJK}])[\\p{L}\\p{N}\\p{M}_])`;
+  const WORD = new RegExp(`\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|[${CJK}]|${W}+(?:['’.\\-‑]${W}+)*`, "gu");
+  const words = (s) => s.match(WORD) || [];
+
+  const sentences = (s) => {
+    const has = (t) => /[\p{L}\p{N}]/u.test(t);
+    if (sseg) { let k = 0; for (const x of sseg.segment(s)) if (has(x.segment)) k++; return k; }
+    return s.split(/\n+|[.!?…]+["'”’)\]]*\s+/).filter(has).length;
+  };
+  const paragraphs = (s) => {
+    if (!s.trim()) return 0;
+    // with blank lines, a paragraph is a block between them; without, every non-empty line is one
+    return (/\n[ \t]*\n/.test(s) ? s.split(/\n[ \t]*\n/) : s.split("\n")).filter((p) => p.trim()).length;
+  };
+  const dur = (w, wpm) => {
+    if (!w) return "0 sec";
+    const sec = Math.max(1, Math.round((w / wpm) * 60));
+    if (sec < 60) return sec + " sec";
+    const m = Math.floor(sec / 60), h = Math.floor(m / 60);
+    if (h) return `${h} hr ${m % 60} min`;
+    return sec % 60 ? `${m} min ${sec % 60} sec` : `${m} min`;
+  };
+
+  // X's weighted count: most Latin/European text and general punctuation is 1, everything else
+  // (CJK, most emoji) is 2, and every link counts as 23 however long it is
+  const tweetLen = (s) => {
+    let len = 0;
+    s = s.replace(/\bhttps?:\/\/[^\s]+|\b(?:[a-z0-9-]+\.)+(?:com|org|net|io|co|uk|dev|app|me|ly|gl|gov|edu)(?:\/[^\s]*)?/gi, () => { len += 23; return ""; });
+    for (const g of graphemes(s)) {
+      if (/\p{Extended_Pictographic}/u.test(g)) { len += 2; continue; }
+      for (const ch of g) {
+        const c = ch.codePointAt(0);
+        len += (c <= 0x10ff || (c >= 0x2000 && c <= 0x200d) || (c >= 0x2010 && c <= 0x201f) || (c >= 0x2032 && c <= 0x2037)) ? 1 : 2;
+      }
+    }
+    return len;
+  };
+
+  // SMS: GSM-7 if every character is in the GSM alphabet (the extension table costs 2), otherwise UCS-2
+  const GSM = new Set("@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà");
+  const GSMX = new Set("\f^{}\\[~]|€");
+  const sms = (s) => {
+    let septets = 0; const odd = [];
+    for (const g of graphemes(s)) for (const ch of g) {
+      if (GSM.has(ch)) septets++;
+      else if (GSMX.has(ch)) septets += 2;
+      else { if (!odd.includes(g)) odd.push(g); }   // remember the whole character (emoji with joiners etc.) for the note
+    }
+    if (!odd.length) return { enc: "GSM-7", len: septets, one: 160, per: 153, odd };
+    return { enc: "UCS-2", len: s.length, one: 70, per: 67, odd };   // UTF-16 units: emoji take 2
+  };
+
+  const STOP = new Set(("a an the and or but nor so yet of to in on at by for with from up down into onto over under about as is are was were be been being am " +
+    "i me my mine we us our ours you your yours he him his she her hers it its they them their theirs this that these those there here " +
+    "do does did done have has had having not no yes if then than too very can could will would shall should may might must just also " +
+    "what which who whom whose when where why how all any both each few more most other some such only own same s t don't it's i'm " +
+    "out off again further once").split(" "));
+
+  const setLim = (id, used, max, extra) => {
+    const el = $(id), pct = max ? Math.min(100, (used / max) * 100) : 0;
+    el.classList.toggle("over", used > max);
+    el.classList.toggle("near", used <= max && used >= max * 0.9);
+    el.querySelector(".meter i").style.width = pct + "%";
+    el.querySelector(".num").innerHTML = `<b>${used.toLocaleString()}</b> / ${max.toLocaleString()}` +
+      `<br>${extra || (used > max ? (used - max).toLocaleString() + " over" : (max - used).toLocaleString() + " left")}`;
+  };
+
+  const set = (id, v) => { $(id).textContent = typeof v === "number" ? v.toLocaleString() : v; };
+
+  const run = () => {
+    const text = inp.value.replace(/\r\n?/g, "\n");
+    const g = graphemes(text), ws = words(text);
+    const chars = g.length, noSpace = g.filter((x) => !/^\s+$/u.test(x)).length;
+    const cps = Array.from(text).length;
+
+    set("#s-chars", chars); set("#s-nospace", noSpace); set("#s-words", ws.length);
+    set("#s-lines", text ? text.split("\n").length : 0);
+    set("#s-sent", sentences(text)); set("#s-paras", paragraphs(text));
+    set("#s-bytes", bytes(text));
+    set("#s-read", dur(ws.length, 238)); set("#s-speak", dur(ws.length, 150));
+    // the subtle bit: what .length says in JavaScript, which counts UTF-16 code units
+    $("#foot").textContent = text ? `JS length ${inp.value.length.toLocaleString()} · ${n(cps, "code point")} · ${n(chars, "character")}` : "";
+
+    setLim("#l-tweet", tweetLen(text), 280);
+    const m = sms(text);
+    const parts = m.len === 0 ? 0 : m.len <= m.one ? 1 : Math.ceil(m.len / m.per);
+    const cap = parts <= 1 ? m.one : parts * m.per;
+    $("#sms-note").textContent = m.enc === "GSM-7" ? "GSM-7: 160, or 153 per part"
+      : `Unicode (UCS-2): 70, or 67 per part — because of ${m.odd.slice(0, 6).map((c) => /^\s$/.test(c) || !/[^\s\u200b-\u200f\ufe0f]/.test(c) ? "U+" + c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0") : c).join(" ")}${m.odd.length > 6 ? " …" : ""}`;
+    setLim("#l-sms", m.len, cap, parts > 1 ? `${parts} parts` : parts ? `1 part · ${(m.one - m.len).toLocaleString()} left` : "0 parts");
+    $("#l-sms").classList.remove("over");   // more parts isn't an error, just more texts
+    if (parts > 1) $("#l-sms").classList.add("near");
+
+    setLim("#l-meta", chars, 155); setLim("#l-title", chars, 60);
+    const cl = Math.max(1, Math.floor(+$("#cl").value) || 1), unit = $("#cu").value;
+    setLim("#l-custom", unit === "w" ? ws.length : chars, cl);
+
+    // top words
+    const skip = $("#stop").checked, freq = new Map();
+    for (const w of ws) {
+      const k = w.toLocaleLowerCase().replace(/’/g, "'");
+      if (/^[\d.,]+$/.test(k) || (skip && (STOP.has(k) || k.length < 2))) continue;
+      freq.set(k, (freq.get(k) || 0) + 1);
+    }
+    const top = [...freq].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 10);
+    $("#tops-wrap").hidden = !ws.length;
+    $("#tops").innerHTML = top.length ? top.map(([w, c]) => `<li><span>${Kit.esc(w)}</span><b>${c}</b><i style="width:${(c / top[0][1]) * 100}%"></i></li>`).join("")
+      : `<li style="grid-column:1/-1;color:var(--faint)">Only common words so far</li>`;
+  };
+
+  const later = debounce(run, 80);
+  inp.addEventListener("input", later);
+  $("#cl").addEventListener("input", later);
+  $("#cu").addEventListener("change", run);
+  $("#stop").addEventListener("change", run);
+  $("#sample").addEventListener("click", () => {
+    inp.value = "Putt. is a mini golf scorecard for your phone. Pass it round the group, tap in each score, and it keeps the leaderboard for you — no sign-up, no ads, nothing stored.\n\n" +
+      "It works offline, so it’s fine on a course with no signal. When you finish, you get a little podium: who won, who had the most holes-in-one, and who should probably stick to darts. 🏌️‍♀️⛳\n\n" +
+      "Try it next time you play!";
+    run();
+  });
+  run();
+})();
+</script>
+</body>
+</html>

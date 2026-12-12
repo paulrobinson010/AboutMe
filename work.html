@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#07080f">
+<title>Work. — little developer tools</title>
+<meta name="description" content="Glow-in-the-dark developer tools: barcodes, JSON, XML, CSV, Base64, JWT, hashes, UUIDs, regex, diff, timestamps, colours and a phone-to-PC beam. They run in your browser; nothing you paste leaves the page.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="preload" href="assets/fonts/syne-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+  @font-face { font-family: "Syne"; font-weight: 800; font-display: swap; src: url("assets/fonts/syne-latin-800-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Space Grotesk"; font-weight: 500; font-display: swap; src: url("assets/fonts/space-grotesk-latin-500-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Space Grotesk"; font-weight: 700; font-display: swap; src: url("assets/fonts/space-grotesk-latin-700-normal.woff2") format("woff2"); }
+
+  /* The toolbox: Play's arcade cabinet, a bit more workshop. One glowing card per tool, each with a little show. */
+  :root {
+    --bg: #07080f;
+    --ink: #f2f0ea;
+    --muted: rgba(242, 240, 234, 0.6);
+    --faint: rgba(242, 240, 234, 0.35);
+    --line: rgba(242, 240, 234, 0.12);
+    --turf: #39ff88;
+    --gold: #ffd23f;
+    --red: #ff4d5e;
+    --pink: #ff4fd8;
+    --cyan: #25e3ee;
+    --violet: #a77bff;
+    --orange: #ff9a3d;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  [hidden] { display: none !important; }
+  html { background: var(--bg); -webkit-text-size-adjust: 100%; overflow-x: hidden; }
+  body {
+    min-height: 100svh; color: var(--ink);
+    font-family: "Space Grotesk", system-ui, sans-serif; font-weight: 500;
+    background:
+      radial-gradient(80% 40% at 10% -5%, rgba(37, 227, 238, 0.12), transparent 70%),
+      radial-gradient(70% 40% at 95% 30%, rgba(255, 210, 63, 0.09), transparent 70%),
+      radial-gradient(80% 40% at 20% 105%, rgba(167, 123, 255, 0.12), transparent 70%),
+      var(--bg);
+    background-attachment: fixed;
+    -webkit-tap-highlight-color: transparent; overflow-x: hidden;
+  }
+  .wrap { width: min(100%, 1120px); margin: 0 auto; padding: max(16px, env(safe-area-inset-top)) 16px calc(40px + env(safe-area-inset-bottom)); position: relative; }
+  .home { position: absolute; top: max(14px, env(safe-area-inset-top)); left: 16px; color: var(--muted); text-decoration: none; font-size: 0.8rem; letter-spacing: 0.14em; }
+  h1 { font-family: "Syne", sans-serif; font-weight: 800; font-size: clamp(2.8rem, 15vw, 4.4rem); line-height: 0.9; letter-spacing: -0.02em; text-align: center; margin-top: 34px; }
+  h1 span { display: inline-block; animation: hop 3.2s var(--ease) infinite; animation-delay: calc(var(--i) * 0.09s); }
+  h1 span:nth-child(1) { color: var(--cyan); text-shadow: 0 0 18px rgba(37, 227, 238, 0.55); }
+  h1 span:nth-child(2) { color: var(--gold); text-shadow: 0 0 18px rgba(255, 210, 63, 0.5); }
+  h1 span:nth-child(3) { color: var(--pink); text-shadow: 0 0 18px rgba(255, 79, 216, 0.55); }
+  h1 span:nth-child(4) { color: var(--turf); text-shadow: 0 0 18px rgba(57, 255, 136, 0.55); }
+  h1 span:nth-child(5) { color: var(--violet); text-shadow: 0 0 18px rgba(167, 123, 255, 0.6); }
+  @keyframes hop { 0%, 70%, 100% { transform: none; } 78% { transform: translateY(-9px) rotate(-4deg); } 88% { transform: translateY(1px); } }
+  .lede { text-align: center; color: var(--muted); margin: 14px auto 0; max-width: 34em; line-height: 1.45; font-size: 0.98rem; }
+
+  /* ---------- find a tool ---------- */
+  .find { display: flex; align-items: center; gap: 10px; width: min(100%, 520px); margin: 22px auto 0; padding: 4px 6px 4px 16px; border-radius: 100px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.04); transition: border-color 0.2s, box-shadow 0.2s; }
+  .find:focus-within { border-color: var(--cyan); box-shadow: 0 0 18px rgba(37, 227, 238, 0.25); }
+  .find svg { width: 18px; height: 18px; flex: none; color: var(--muted); }
+  .find input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--ink); font: inherit; font-size: 16px; padding: 9px 0; }
+  .find input::placeholder { color: var(--faint); }
+  .find kbd { font-family: var(--mono); font-size: 0.75rem; color: var(--faint); border: 1px solid var(--line); border-radius: 6px; padding: 2px 7px; margin-right: 6px; }
+  @media (hover: none) { .find kbd { display: none; } }
+  .none { text-align: center; color: var(--muted); margin-top: 26px; }
+
+  /* ---------- the cards ---------- */
+  .group { margin-top: 30px; }
+  .group h2 { font-family: "Syne", sans-serif; font-weight: 800; font-size: 0.8rem; letter-spacing: 0.22em; text-transform: uppercase; color: var(--faint); margin: 0 0 12px 4px; }
+  .tools { list-style: none; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+  @media (max-width: 400px) { .tools { grid-template-columns: 1fr; } }
+  .tool {
+    --c: var(--cyan);
+    display: grid; grid-template-columns: 60px minmax(0, 1fr); gap: 14px; align-items: center; height: 100%;
+    padding: 14px 16px 14px 14px; border-radius: 20px; color: inherit; text-decoration: none;
+    background: linear-gradient(135deg, color-mix(in srgb, var(--c) 9%, transparent), rgba(255, 255, 255, 0.02) 60%);
+    border: 1px solid color-mix(in srgb, var(--c) 30%, transparent);
+    position: relative; overflow: hidden;
+    opacity: 0; transform: translateY(16px); animation: rise 0.6s var(--ease) forwards; animation-delay: calc(0.06s + var(--k, 0) * 0.04s);
+    transition: border-color 0.25s, box-shadow 0.25s, transform 0.25s var(--ease);
+  }
+  @keyframes rise { to { opacity: 1; transform: none; } }
+  .tool:hover, .tool:focus-visible, .tool.first { border-color: var(--c); box-shadow: 0 0 22px color-mix(in srgb, var(--c) 32%, transparent); outline: none; }
+  .tool:active { transform: scale(0.98); }
+  .tool::after { content: "\2192"; position: absolute; right: 14px; top: 14px; color: var(--c); font-weight: 700; transition: transform 0.25s var(--ease); }
+  .tool:hover::after { transform: translateX(4px); }
+  .icon { width: 60px; height: 60px; border-radius: 16px; background: rgba(0, 0, 0, 0.35); border: 1px solid color-mix(in srgb, var(--c) 28%, transparent); display: grid; place-items: center; overflow: hidden; }
+  .icon svg { width: 48px; height: 48px; overflow: visible; }
+  .icon text { font-family: var(--mono); font-weight: 700; }
+  .name { display: block; font-family: "Syne", sans-serif; font-weight: 800; font-size: 1.3rem; line-height: 1; padding-right: 22px; }
+  .name i { font-style: normal; color: var(--c); text-shadow: 0 0 10px var(--c); }
+  .how { display: block; color: var(--muted); font-size: 0.88rem; line-height: 1.4; margin-top: 6px; }
+  .tools li.star { grid-column: 1 / -1; }
+  .tool.star .how { max-width: 52em; }
+  .new { display: inline-block; vertical-align: middle; margin-left: 8px; padding: 2px 7px; border-radius: 100px; background: var(--c); color: #05070d; font-family: "Space Grotesk", sans-serif; font-size: 0.62rem; letter-spacing: 0.12em; text-transform: uppercase; }
+  .c-turf { --c: var(--turf); } .c-gold { --c: var(--gold); } .c-pink { --c: var(--pink); } .c-cyan { --c: var(--cyan); }
+  .c-violet { --c: var(--violet); } .c-orange { --c: var(--orange); } .c-red { --c: var(--red); }
+  .deal { text-align: center; margin-top: 30px; font-size: 0.75rem; color: var(--muted); letter-spacing: 0.08em; line-height: 1.6; }
+
+  /* ---------- the little shows ---------- */
+  .a-beam { animation: beam 2.2s ease-in-out infinite; }
+  @keyframes beam { 0% { transform: translate(0, 0); opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } 100% { transform: translate(22px, -6px); opacity: 0; } }
+  .a-scan { animation: scan 1.8s ease-in-out infinite alternate; }
+  @keyframes scan { from { transform: translateY(-14px); } to { transform: translateY(14px); } }
+  .a-breathe-l { animation: bl 2.4s ease-in-out infinite; } .a-breathe-r { animation: br 2.4s ease-in-out infinite; }
+  @keyframes bl { 50% { transform: translateX(-3px); } } @keyframes br { 50% { transform: translateX(3px); } }
+  .a-wiggle { transform-box: fill-box; transform-origin: center; animation: wig 2.6s ease-in-out infinite; }
+  @keyframes wig { 0%, 60%, 100% { transform: none; } 70% { transform: rotate(-14deg); } 80% { transform: rotate(10deg); } }
+  .a-cell { opacity: 0.25; animation: cell 2.4s steps(1) infinite; animation-delay: var(--d); }
+  @keyframes cell { 0%, 30% { opacity: 1; } 31%, 100% { opacity: 0.25; } }
+  .a-caret { animation: caret 1s steps(1) infinite; }
+  @keyframes caret { 50% { opacity: 0; } }
+  .a-type { transform-box: fill-box; transform-origin: 0 50%; animation: type 3s ease-out infinite; animation-delay: var(--d); }
+  @keyframes type { 0% { transform: scaleX(0); } 30%, 85% { transform: scaleX(1); } 100% { transform: scaleX(1); opacity: 0; } }
+  .a-flip { transform-box: fill-box; transform-origin: center; animation: flip 2.4s ease-in-out infinite; }
+  @keyframes flip { 0%, 40% { transform: scaleY(1); } 50% { transform: scaleY(0); } 60%, 100% { transform: scaleY(1); } }
+  .a-swap1 { animation: s1 3s ease-in-out infinite; } .a-swap2 { animation: s2 3s ease-in-out infinite; }
+  @keyframes s1 { 0%, 40% { opacity: 1; } 50%, 90% { opacity: 0.25; } }
+  @keyframes s2 { 0%, 40% { opacity: 0.25; } 50%, 90% { opacity: 1; } }
+  .a-sweep { transform-box: fill-box; transform-origin: 0 50%; animation: sweep 2.2s ease-in-out infinite; }
+  @keyframes sweep { 0% { transform: scaleX(0); } 50%, 80% { transform: scaleX(1); } 100% { transform: scaleX(1); opacity: 0; } }
+  .a-pulse { animation: pulse 1.8s ease-in-out infinite; animation-delay: var(--d); }
+  @keyframes pulse { 50% { opacity: 0.35; } }
+  .a-spin { transform-box: fill-box; transform-origin: center; animation: spin 6s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .a-roll { transform-box: fill-box; transform-origin: center; animation: roll 2.8s var(--ease) infinite; }
+  @keyframes roll { 0% { transform: rotate(0); } 35%, 100% { transform: rotate(360deg); } }
+  .a-hand { transform-box: view-box; transform-origin: 24px 24px; animation: spin 4s linear infinite; }
+  .a-hue { animation: hue 6s linear infinite; }
+  @keyframes hue { to { filter: hue-rotate(360deg); } }
+  .a-bit { animation: bit 2s steps(1) infinite; animation-delay: var(--d); }
+  @keyframes bit { 50% { opacity: 0; } }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; }
+    .tool { opacity: 1; transform: none; }
+    .a-cell { opacity: 1; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="home" href="./">&larr; PR.</a>
+  <h1 aria-label="Work."><span style="--i:0">W</span><span style="--i:1">o</span><span style="--i:2">r</span><span style="--i:3">k</span><span style="--i:4">.</span></h1>
+  <p class="lede">The little tools I always end up searching for. They all run in your browser, so nothing you paste leaves the page.</p>
+  <label class="find"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+    <input id="find" type="search" placeholder="Find a tool… json, base64, uuid" autocomplete="off" spellcheck="false" aria-label="Find a tool"><kbd>/</kbd></label>
+  <p class="none" id="none" hidden>Nothing by that name yet.</p>
+
+  <section class="group">
+    <ul class="tools">
+      <li class="star"><a class="tool star c-turf" href="tools/beam.html" data-k="phone pc photo screenshot send transfer file share airdrop beam">
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="5" y="14" width="13" height="22" rx="3" stroke="#39ff88" stroke-width="2"/>
+          <rect x="24" y="10" width="20" height="14" rx="2" stroke="#25e3ee" stroke-width="2"/><path d="M30 30h8M34 24v6" stroke="#25e3ee" stroke-width="2"/>
+          <circle class="a-beam" cx="13" cy="22" r="2.6" fill="#ffd23f"/>
+        </svg></span>
+        <span><span class="name">Beam<i>.</i><span class="new">New</span></span>
+        <span class="how">Phone to PC in a scan. Open this on your computer, scan the code with your phone, and send screenshots and photos straight across. It works the other way too. Encrypted, and nothing is kept.</span></span>
+      </a></li>
+    </ul>
+  </section>
+
+  <section class="group" data-g>
+    <h2>Codes &amp; data</h2>
+    <ul class="tools">
+      <li><a class="tool c-turf" href="tools/barcode.html" data-k="barcode code39 code128 ean ean13 qr qrcode svg png">
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 48 48"><g fill="#f2f0ea"><rect x="8" y="10" width="2" height="28"/><rect x="12" y="10" width="4" height="28"/><rect x="18" y="10" width="1.5" height="28"/><rect x="22" y="10" width="3" height="28"/><rect x="27" y="10" width="1.5" height="28"/><rect x="31" y="10" width="4" height="28"/><rect x="37" y="10" width="2" height="28"/></g><rect class="a-scan" x="5" y="23" width="38" height="2" rx="1" fill="#ff4d5e"/></svg></span>
+        <span><span class="name">Barcode<i>.</i></span><span class="how">Code 128, Code 39, EAN-13 and QR codes. Save as SVG or PNG.</span></span></a></li>
+      <li><a class="tool c-gold" href="tools/json.html" data-k="json format pretty minify validate lint escape unescape encode decode string">
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 48 48"><text class="a-breathe-l" x="7" y="32" font-size="22" fill="#ffd23f">{</text><text class="a-breathe-r" x="29" y="32" font-size="22" fill="#ffd23f">}</text><circle cx="24" cy="25" r="2" fill="#f2f0ea" class="a-pulse"/></svg></span>
+        <span><span class="name">JSON<i>.</i></span><span class="how">Format, minify and validate. Escape to a string and back.</span></span></a></li>
+      <li><a class="tool c-orange" href="tools/xml.html" data-k="xml json convert format pretty">
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 48 48"><text x="4" y="31" font-size="18" fill="#ff9a3d">&lt;</text><text class="a-wiggle" x="18" y="31" font-size="18" fill="#f2f0ea">/</text><text x="31" y="31" font-size="18" fill="#ff9a3d">&gt;</text></svg></span>
+        <span><span class="name">XML<i>.</i></span><span class="how">XML to JSON and back again, and tidy XML.</span></span></a></li>
+      <li><a class="tool c-violet" href="tools/csv.html" data-k="csv json tsv spreadsheet convert table">
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 48 48"><g stroke="#a77bff" stroke-width="1.5" fill="none"><rect x="7" y="10" width="34" height="28" rx="3"/><path d="M7 19h34M7 28h34M18 10v28M30 10v28"/></g><g fill="#a77bff"><rect class="a-cell" style="--d:0s" x="8" y="11" width="9" height="7"/><rect class="a-cell" style="--d:0.6s" x="19" y="20" width="10" height="7"/><rect class="a-cell" style="--d:1.2s" x="31" y="29" width="9" height="8"/></g></svg></span>
+        <span><span class="name">CSV<i>.</i></span><span class="how">CSV to JSON and back, with a table preview.</span></span></a></li>
+    </ul>
+  </section>
+
+  <section class="group" data-g>
+    <h2>Text</h2>
+    <ul class="tools">
+      <li><a class="tool c-cyan" href="tools/count.html" data-k="count character characters words lines letters length sms tweet">
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 48 48"><text x="6" y="31" font-size="17" fill="#25e3ee">123</text><rect class="a-caret" x="40" y="17" width="2" height="18" fill="#f2f0ea"/></svg></span>
+        <span><span class="name">Count<i>.</i></span><span class="how">Characters, words, lines, bytes and reading time.</span></span></a></li>
+      <li><a class="tool c-pink" href="tools/lorem.html" data-k="lorem ipsum placeholder dummy text generate">
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 48 48"><g fill="#ff4fd8"><rect class="a-type" style="--d:0s" x="8" y="13" width="32" height="4" rx="2"/><rect class="a-type" style="--d:0.3s" x="8" y="22" width="26" height="4" rx="2"/><rect class="a-type" style="--d:0.6s" x="8" y="31" width="30" height="4" rx="2"/></g></svg></span>
+        <span><span class="name">Lorem<i>.</i></span><span class="how">Lorem ipsum placeholder text, as plain text, HTML or Markdown.</span></span></a></li>
+      <li><a class="tool c-violet" href="tools/case.html" data-k="case camel snake kebab pascal upper lower title sort lines dedupe unique trim">
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 48 48"><text class="a-flip" x="9" y="32" font-size="22" fill="#a77bff">a</text><text class="a-flip" style="animation-delay:0.3s" x="24" y="32" font-size="22" fill="#f2f0ea">A</text></svg></span>
+        <span><span class="name">Case<i>.</i></span><span class="how">camelCase, snake_case and friends, plus sort, de-dupe and tidy lines.</span></span></a></li>
+      <li><a class="tool c-orange" href="tools/diff.html" data-k="diff compare difference text changes">
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 48 48"><g class="a-swap1"><rect x="6" y="13" width="36" height="8" rx="2" fill="rgba(255,77,94,0.25)"/><text x="9" y="20" font-size="8" fill="#ff4d5e">−</text></g><g class="a-swap2"><rect x="6" y="26" width="36" height="8" rx="2" fill="rgba(57,255,136,0.22)"/><text x="9" y="33" font-size="8" fill="#39ff88">+</text></g><path d="M16 17h20M16 30h16" stroke="#f2f0ea" stroke-width="1.5" stroke-linecap="round" opacity="0.6"/></svg></span>
+        <span><span class="name">Diff<i>.</i></span><span class="how">Compare two texts, line by line and word by word.</span></span></a></li>
+      <li><a class="tool c-gold" href="tools/regex.html" data-k="regex regexp regular expression test match replace">
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 48 48"><rect class="a-sweep" x="6" y="16" width="36" height="16" rx="3" fill="rgba(255,210,63,0.22)"/><text x="7" y="30" font-size="15" fill="#ffd23f">/.*/g</text></svg></span>
+        <span><span class="name">Regex<i>.</i></span><span class="how">Test a pattern live: matches, groups and replace.</span></span></a></li>
+    </ul>
+  </section>
+
+  <section class="group" data-g>
+    <h2>Encode &amp; secure</h2>
+    <ul class="tools">
+      <li><a class="tool c-cyan" href="tools/encode.html" data-k="base64 base64url url encode decode urlencode percent html entities hex unicode escape data uri file">
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 48 48"><text class="a-swap1" x="6" y="30" font-size="13" fill="#25e3ee">%2F</text><text class="a-swap2" x="13" y="30" font-size="13" fill="#f2f0ea">/</text><text x="30" y="30" font-size="13" fill="#25e3ee" opacity="0.5">b64</text></svg></span>
+        <span><span class="name">Encode<i>.</i></span><span class="how">Base64, URL, HTML entities and hex. Files to data URIs.</span></span></a></li>
+      <li><a class="tool c-pink" href="tools/jwt.html" data-k="jwt token decode verify bearer auth claims">
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 48 48"><rect class="a-pulse" style="--d:0s" x="5" y="20" width="11" height="8" rx="2" fill="#ff4fd8"/><circle cx="18.5" cy="24" r="1.2" fill="#f2f0ea"/><rect class="a-pulse" style="--d:0.3s" x="21" y="20" width="11" height="8" rx="2" fill="#a77bff"/><circle cx="34.5" cy="24" r="1.2" fill="#f2f0ea"/><rect class="a-pulse" style="--d:0.6s" x="37" y="20" width="7" height="8" rx="2" fill="#25e3ee"/></svg></span>
+        <span><span class="name">JWT<i>.</i></span><span class="how">Decode a token, check its dates and verify its signature.</span></span></a></li>
+      <li><a class="tool c-turf" href="tools/hash.html" data-k="hash md5 sha sha1 sha256 sha512 crc32 hmac checksum digest">
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 48 48"><text class="a-spin" x="13" y="33" font-size="26" fill="#39ff88">#</text></svg></span>
+        <span><span class="name">Hash<i>.</i></span><span class="how">MD5, SHA-1/256/512, CRC32 and HMAC, for text or files.</span></span></a></li>
+      <li><a class="tool c-gold" href="tools/generate.html" data-k="uuid guid ulid nanoid password passphrase random token generate">
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 48 48"><g class="a-roll"><rect x="12" y="12" width="24" height="24" rx="5" fill="none" stroke="#ffd23f" stroke-width="2"/><g fill="#ffd23f"><circle cx="18" cy="18" r="2"/><circle cx="24" cy="24" r="2"/><circle cx="30" cy="30" r="2"/></g></g></svg></span>
+        <span><span class="name">Generate<i>.</i></span><span class="how">UUIDs, ULIDs, passwords, passphrases and random tokens.</span></span></a></li>
+    </ul>
+  </section>
+
+  <section class="group" data-g>
+    <h2>Numbers, time &amp; colour</h2>
+    <ul class="tools">
+      <li><a class="tool c-cyan" href="tools/time.html" data-k="time timestamp unix epoch date iso timezone convert">
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke-linecap="round"><circle cx="24" cy="24" r="15" stroke="#25e3ee" stroke-width="2"/><path d="M24 24v-8" stroke="#f2f0ea" stroke-width="2"/><path class="a-hand" d="M24 24h9" stroke="#25e3ee" stroke-width="2"/></svg></span>
+        <span><span class="name">Time<i>.</i></span><span class="how">Unix timestamps to dates and back, in any time zone.</span></span></a></li>
+      <li><a class="tool c-pink" href="tools/colour.html" data-k="colour color hex rgb hsl oklch contrast wcag palette picker">
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 48 48"><g class="a-hue"><circle cx="19" cy="20" r="9" fill="#ff4fd8" opacity="0.9"/><circle cx="29" cy="20" r="9" fill="#25e3ee" opacity="0.8"/><circle cx="24" cy="29" r="9" fill="#ffd23f" opacity="0.8"/></g></svg></span>
+        <span><span class="name">Colour<i>.</i></span><span class="how">HEX, RGB, HSL and OKLCH, plus a contrast check.</span></span></a></li>
+      <li><a class="tool c-violet" href="tools/base.html" data-k="base binary hex hexadecimal octal decimal convert bits number">
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 48 48"><g font-size="12" fill="#a77bff"><text x="6" y="22">0x</text><text class="a-bit" style="--d:0s" x="24" y="22">1</text><text class="a-bit" style="--d:0.5s" x="32" y="22" fill="#f2f0ea">0</text><text class="a-bit" style="--d:1s" x="8" y="36" fill="#f2f0ea">1</text><text class="a-bit" style="--d:1.5s" x="16" y="36">0</text><text x="24" y="36">1</text><text class="a-bit" style="--d:0.7s" x="32" y="36" fill="#f2f0ea">1</text></g></svg></span>
+        <span><span class="name">Base<i>.</i></span><span class="how">Binary, octal, decimal and hex, with bits and bytes.</span></span></a></li>
+    </ul>
+  </section>
+
+  <p class="deal">No sign-up, no ads, no tracking.<br>Everything runs on your own device.</p>
+</div>
+<script>
+(() => {
+  // stagger the cards in, then filter as you type; Enter opens the first match, / jumps to the box
+  const cards = [...document.querySelectorAll(".tool")];
+  cards.forEach((a, k) => a.style.setProperty("--k", k));
+  const box = document.getElementById("find");
+  const filter = () => {
+    const q = box.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    let first = null;
+    cards.forEach((a) => {
+      const hay = (a.textContent + " " + a.dataset.k).toLowerCase();
+      const hit = q.every((w) => hay.includes(w));
+      a.parentElement.hidden = !hit; a.classList.remove("first");
+      if (hit && !first) first = a;
+    });
+    if (q.length && first) first.classList.add("first");
+    document.querySelectorAll("section.group").forEach((g) => { g.hidden = !g.querySelector("li:not([hidden])"); });
+    document.getElementById("none").hidden = !!first;
+    return first;
+  };
+  box.addEventListener("input", filter);
+  box.addEventListener("keydown", (e) => { if (e.key === "Enter") { const f = filter(); if (f) location.href = f.href; } if (e.key === "Escape") { box.value = ""; filter(); } });
+  addEventListener("keydown", (e) => { if (e.key === "/" && document.activeElement !== box) { e.preventDefault(); box.focus(); } });
+})();
+</script>
+</body>
+</html>

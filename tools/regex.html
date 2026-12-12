@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#07080f">
+<title>Regex. — test regular expressions</title>
+<meta name="description" content="Test JavaScript regular expressions as you type: highlighted matches, capture groups, named groups and a live replace. Runs in your browser; nothing is sent anywhere.">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<link rel="stylesheet" href="kit.css">
+<style>
+  .patrow { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; align-items: center; }
+  .pat { flex: 1 1 320px; display: flex; align-items: center; min-width: 0; border-radius: 12px; border: 1px solid var(--line-2); background: var(--panel); font-family: var(--mono); font-size: 16px; }
+  .pat:focus-within { border-color: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 15%, transparent); }
+  .pat .sl { color: var(--c); padding: 0 2px 0 12px; font-size: 1.1rem; user-select: none; }
+  .pat .sl.end { padding: 0 0 0 2px; }
+  .pat input { flex: 1; min-width: 0; padding: 11px 6px; border: 0; outline: none; background: none; font-family: var(--mono); font-size: 16px; }
+  .pat #flagtxt { color: var(--c); padding-right: 12px; min-width: 1ch; }
+  #flags button { font-family: var(--mono); min-width: 2.4em; }
+
+  @media (min-width: 900px) { .panes.two textarea.code, .panes.two .out { height: clamp(220px, calc(100svh - 420px), 420px); } }
+  .out.hl { white-space: pre-wrap; word-break: break-word; }
+  .hl mark { color: inherit; border-radius: 3px; background: color-mix(in srgb, var(--gold) 34%, transparent); box-shadow: inset 0 -2px 0 var(--gold); }
+  .hl mark.b { background: color-mix(in srgb, var(--cyan) 26%, transparent); box-shadow: inset 0 -2px 0 var(--cyan); }
+  .hl .zero { display: inline-block; width: 0; height: 1.2em; vertical-align: text-bottom; box-shadow: 0 0 0 1px var(--gold); }
+
+  .rep-in { padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  .rep-in input { width: 100%; font-family: var(--mono); }
+  #rep-out { min-height: 140px; height: 180px; }
+
+  .mt-wrap { overflow-x: auto; max-height: 420px; overflow-y: auto; }
+  table.mt { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+  .mt th { position: sticky; top: 0; background: var(--panel); text-align: left; color: var(--muted); font-size: 0.72rem; letter-spacing: 0.12em; text-transform: uppercase; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  .mt td { padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; font-family: var(--mono); font-size: 13px; }
+  .mt td.k { color: var(--faint); width: 3.5em; }
+  .mt td.i { color: var(--muted); width: 6em; }
+  .mt td.m { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 8em; }
+  .mt .none { color: var(--faint); font-style: italic; }
+  .chip { display: inline-flex; gap: 6px; margin: 1px 6px 3px 0; padding: 1px 8px 1px 1px; border-radius: 7px; background: rgba(255, 255, 255, 0.05); white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
+  .chip i { font-style: normal; color: #05070d; background: var(--c); border-radius: 6px; padding: 0 6px; font-weight: 700; white-space: nowrap; }
+  .chip.u { color: var(--faint); }
+  @media (max-width: 620px) {   /* on a phone each match is a little card: number, index, match, then its groups underneath */
+    .mt thead { display: none; }
+    .mt tr { display: grid; grid-template-columns: auto auto 1fr; border-bottom: 1px solid var(--line); padding: 4px 0; }
+    .mt td { border: 0; padding: 4px 10px; }
+    .mt td.k, .mt td.i { width: auto; }
+    .mt td.gs { grid-column: 1 / -1; padding-top: 0; }
+    .mt td.gs:has(> .none:only-child) { display: none; }
+  }
+  .mt-note { padding: 8px 14px; color: var(--faint); font-size: 0.82rem; }
+
+  details.cheat { margin-top: 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel); }
+  details.cheat summary { cursor: pointer; padding: 12px 14px; font-weight: 700; color: var(--muted); }
+  details.cheat summary:hover { color: var(--ink); }
+  .cs { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 18px; padding: 0 14px 14px; }
+  .cs div { display: grid; grid-template-columns: 8.5em 1fr; gap: 10px; padding: 4px 0; border-bottom: 1px dashed var(--line); font-size: 0.88rem; }
+  .cs code { font-family: var(--mono); color: var(--c); overflow-wrap: anywhere; }
+  .cs span { color: var(--muted); }
+  .cs h3 { grid-column: 1 / -1; margin-top: 10px; font-size: 0.72rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--faint); }
+</style>
+</head>
+<body style="--c: var(--gold)">
+<div class="wrap">
+  <div class="top"><a class="back" href="../work.html">&larr; Work.</a><span class="priv">Runs in your browser</span></div>
+  <h1>Regex<span>.</span></h1>
+  <p class="sub">Test a JavaScript regular expression as you type: matches highlighted, groups listed, and a live replace.</p>
+
+  <div class="patrow">
+    <label class="pat" title="Pattern — paste /…/flags and it splits them for you">
+      <span class="sl">/</span><input id="re" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="pattern, e.g. \d{4}-\d{2}-\d{2}" aria-label="Pattern"><span class="sl end">/</span><span id="flagtxt"></span>
+    </label>
+    <div class="seg" id="flags" role="group" aria-label="Flags">
+      <button data-f="g" title="global: find every match, not just the first">g</button>
+      <button data-f="i" title="ignore case">i</button>
+      <button data-f="m" title="multiline: ^ and $ match at each line">m</button>
+      <button data-f="s" title="dotAll: . matches newlines too">s</button>
+      <button data-f="u" title="unicode: \u{…}, \p{…} and whole emoji">u</button>
+      <button data-f="y" title="sticky: match only from lastIndex">y</button>
+    </div>
+    <button class="btn small" id="sample" title="Try an example (press again for another)">Sample</button>
+  </div>
+  <div class="err" id="err" hidden></div>
+
+  <div class="panes two">
+    <section class="pane">
+      <div class="pane-head"><span class="name">Test text</span>
+        <button class="btn small" data-paste="#text">Paste</button>
+        <button class="btn small" data-clear="#text">Clear</button>
+      </div>
+      <textarea class="code wrapit" id="text" spellcheck="false" autocomplete="off" placeholder="Text to search in"></textarea>
+      <div class="pane-foot" id="text-foot"></div>
+    </section>
+    <section class="pane">
+      <div class="pane-head"><span class="name">Matches</span></div>
+      <div class="out hl" id="hl" data-empty="Matches light up here"></div>
+      <div class="pane-foot" id="hl-foot"></div>
+    </section>
+  </div>
+
+  <section class="pane" style="margin-top:14px">
+    <div class="pane-head"><span class="name">Replace</span>
+      <button class="btn small go" data-copy="#rep-out">Copy</button>
+    </div>
+    <div class="rep-in"><input class="in" id="rep" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Replace with… $& is the match, $1 the first group, $<name> a named one" aria-label="Replacement"></div>
+    <textarea class="code wrapit" id="rep-out" readonly spellcheck="false" placeholder="The replaced text shows here"></textarea>
+    <div class="pane-foot" id="rep-foot"></div>
+  </section>
+
+  <section class="pane" style="margin-top:14px">
+    <div class="pane-head"><span class="name" id="mt-name">Match list</span></div>
+    <div class="mt-wrap" id="mt"></div>
+  </section>
+
+  <details class="cheat">
+    <summary>Cheat sheet</summary>
+    <div class="cs">
+      <h3>Characters</h3>
+      <div><code>.</code><span>any character but a newline (any at all with <b>s</b>)</span></div>
+      <div><code>\d \w \s</code><span>digit, word character, whitespace</span></div>
+      <div><code>\D \W \S</code><span>not a digit, word character, whitespace</span></div>
+      <div><code>[abc] [a-z]</code><span>one of these, or a range</span></div>
+      <div><code>[^abc]</code><span>anything but these</span></div>
+      <div><code>\. \* \\</code><span>a literal . * or \</span></div>
+      <div><code>\p{L} \p{N}</code><span>any letter, any number (needs <b>u</b>)</span></div>
+      <div><code>\u{1F600}</code><span>a code point (needs <b>u</b>)</span></div>
+      <h3>Where</h3>
+      <div><code>^ $</code><span>start, end of the text (of each line with <b>m</b>)</span></div>
+      <div><code>\b \B</code><span>a word boundary, not a word boundary</span></div>
+      <div><code>(?=x) (?!x)</code><span>followed by x, not followed by x</span></div>
+      <div><code>(?&lt;=x) (?&lt;!x)</code><span>after x, not after x</span></div>
+      <h3>How many</h3>
+      <div><code>* + ?</code><span>0 or more, 1 or more, 0 or 1</span></div>
+      <div><code>{3} {2,} {2,5}</code><span>exactly 3, 2 or more, 2 to 5</span></div>
+      <div><code>*? +? ??</code><span>as few as possible (lazy)</span></div>
+      <h3>Groups</h3>
+      <div><code>(x)</code><span>capture as group 1, 2… → <code>$1</code></span></div>
+      <div><code>(?&lt;name&gt;x)</code><span>named group → <code>$&lt;name&gt;</code></span></div>
+      <div><code>(?:x)</code><span>group without capturing</span></div>
+      <div><code>a|b</code><span>a or b</span></div>
+      <div><code>\1 \k&lt;name&gt;</code><span>the same text a group matched</span></div>
+      <h3>In the replacement</h3>
+      <div><code>$&amp;</code><span>the whole match</span></div>
+      <div><code>$1 $&lt;name&gt;</code><span>a group</span></div>
+      <div><code>$` $'</code><span>the text before, after the match</span></div>
+      <div><code>$$</code><span>a literal $</span></div>
+    </div>
+  </details>
+  <p class="foot">Nothing you paste leaves this page.</p>
+</div>
+<script src="kit.js"></script>
+<script>
+(() => {
+  const { $, $$, esc, debounce, n } = Kit;
+  const reIn = $("#re"), text = $("#text"), rep = $("#rep"), err = $("#err");
+  const CAP = 5000, SHOW = 500, TIMEOUT = 2000;
+
+  // ---------- the matching runs in a worker, so a pattern that backtracks forever can be stopped ----------
+  const WORK = `const work = ({ id, src, flags, text, repl, cap }) => {
+    const re = new RegExp(src, flags), out = [];
+    let capped = false, m;
+    const pack = (m) => ({ i: m.index, t: m[0], g: m.slice(1), n: m.groups ? Object.assign({}, m.groups) : null });
+    if (re.global) {
+      while ((m = re.exec(text)) !== null) {
+        if (out.length >= cap) { capped = true; break; }
+        out.push(pack(m));
+        // an empty match would be found again at the same spot for ever: step past it
+        if (m[0] === "") re.lastIndex = m.index + (re.unicode && text.codePointAt(m.index) > 0xffff ? 2 : 1);
+      }
+    } else if ((m = re.exec(text)) !== null) out.push(pack(m));
+    return { id, matches: out, capped, replaced: text.replace(new RegExp(src, flags), repl) };
+  };`;
+  const work = new Function(WORK + "\nreturn work;")();   // the same code on this page, for when workers aren't allowed
+  let worker = null, job = 0, timer = 0, pending = false;
+  const newWorker = () => {
+    try {
+      worker = new Worker(URL.createObjectURL(new Blob([WORK + "\nonmessage = (e) => postMessage(work(e.data));"], { type: "text/javascript" })));
+      worker.onmessage = (e) => { if (e.data.id === job) { pending = false; done(e.data); } };
+      worker.onerror = (e) => { e.preventDefault(); pending = false; clearTimeout(timer); showErr(e.message || "Something went wrong running that pattern"); };
+    } catch (_) { worker = null; }
+  };
+  newWorker();
+
+  // which capturing group has which name: walk the pattern, skipping escapes and [classes]
+  const groupNames = (src) => {
+    const names = [];
+    for (let i = 0, cls = false; i < src.length; i++) {
+      const c = src[i];
+      if (c === "\\") { i++; continue; }
+      if (cls) { if (c === "]") cls = false; continue; }
+      if (c === "[") { cls = true; continue; }
+      if (c !== "(") continue;
+      if (src[i + 1] !== "?") names.push(null);
+      else if (src[i + 2] === "<" && src[i + 3] !== "=" && src[i + 3] !== "!") names.push(src.slice(i + 3, src.indexOf(">", i)));
+    }
+    return names;
+  };
+
+  // ---------- flags ----------
+  const flagBtns = $$("#flags button");
+  const flags = () => flagBtns.filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.dataset.f).join("");
+  const setFlags = (f) => { flagBtns.forEach((b) => b.setAttribute("aria-pressed", f.includes(b.dataset.f))); $("#flagtxt").textContent = flags(); };
+  flagBtns.forEach((b) => b.addEventListener("click", () => {
+    const on = b.getAttribute("aria-pressed") !== "true";
+    b.setAttribute("aria-pressed", on);
+    $("#flagtxt").textContent = flags(); go();
+  }));
+
+  // ---------- go ----------
+  let cur = null;
+  const showErr = (msg) => { err.textContent = msg; err.hidden = false; };
+  const clearOut = (msg) => { $("#hl").textContent = ""; $("#hl").dataset.empty = msg; $("#hl-foot").textContent = ""; $("#rep-out").value = ""; $("#rep-foot").textContent = ""; $("#mt").innerHTML = ""; $("#mt-name").textContent = "Match list"; };
+
+  const go = () => {
+    clearTimeout(timer);
+    const id = ++job, src = reIn.value, f = flags(), t = text.value;   // a new job id: any older answer still on its way is ignored
+    err.hidden = true;
+    $("#text-foot").textContent = t ? `${n(t.split("\n").length, "line")} · ${n(t.length, "character")}` : "";
+    if (!src) return clearOut("Type a pattern above");
+    try { new RegExp(src, f); } catch (e) { clearOut("Fix the pattern first"); return showErr(e.message.replace(/^Invalid regular expression: /, "Invalid pattern: ")); }
+    cur = { id, src, f, t, names: groupNames(src) };
+    const msg = { id, src, flags: f, text: t, repl: rep.value, cap: CAP };
+    if (!worker) { try { return done(work(msg)); } catch (e) { return showErr(e.message); } }
+    if (pending) { worker.terminate(); newWorker(); }   // still busy with an older version: start afresh rather than queue
+    pending = true;
+    worker.postMessage(msg);
+    // if it takes too long, the pattern is probably backtracking: stop the worker and say so
+    timer = setTimeout(() => {
+      if (id !== job) return;
+      worker.terminate(); newWorker(); pending = false;
+      clearOut("Gave up");
+      showErr(`Gave up after ${TIMEOUT / 1000} seconds. The pattern is probably backtracking catastrophically — nested repeats like (a+)+ or (.*)* are the usual cause. Try making it more specific.`);
+    }, TIMEOUT);
+  };
+
+  const done = (res) => {
+    clearTimeout(timer);
+    if (!cur) return;
+    const { t, f, names } = cur, ms = res.matches;
+    const hl = $("#hl");
+    hl.dataset.empty = t ? "No matches" : "Type some text to search in";
+
+    // highlighted text, alternating colours so neighbouring matches stand apart
+    let h = "", last = 0;
+    ms.forEach((m, k) => {
+      h += esc(t.slice(last, m.i));
+      h += m.t === "" ? '<span class="zero" title="empty match at ' + m.i + '"></span>' : `<mark class="${k % 2 ? "b" : ""}" title="#${k + 1} at ${m.i}">${esc(m.t)}</mark>`;
+      last = m.i + m.t.length;
+    });
+    h += esc(t.slice(last));
+    hl.innerHTML = ms.length ? h + (t.endsWith("\n") ? "\n" : "") : "";
+    const many = res.capped ? `${CAP.toLocaleString()}+ matches` : n(ms.length, "match", "matches");
+    $("#hl-foot").innerHTML = t ? esc(many) + (res.capped ? ` <span>· stopped at ${CAP.toLocaleString()} to keep things quick</span>` : "") +
+      (!f.includes("g") && ms.length ? " <span>· without g, only the first counts</span>" : "") : "";
+
+    $("#rep-out").value = t ? res.replaced : "";
+    $("#rep-foot").textContent = t && ms.length ? (f.includes("g") ? (res.capped ? `${CAP.toLocaleString()}+ replacements` : n(ms.length, "replacement")) : "1 replacement (add g to replace every match)") : "";
+
+    // the table
+    $("#mt-name").textContent = ms.length ? `Match list · ${many}` : "Match list";
+    if (!ms.length) { $("#mt").innerHTML = t ? '<p class="mt-note">No matches.</p>' : ""; return; }
+    const cell = (v) => v == null ? '<span class="none">undefined</span>' : v === "" ? '<span class="none">empty</span>' : esc(v);
+    let rows = "";
+    ms.slice(0, SHOW).forEach((m, k) => {
+      const gs = m.g.map((v, gi) => `<span class="chip${v == null ? " u" : ""}"><i>${gi + 1}${names[gi] ? " " + esc(names[gi]) : ""}</i>${cell(v)}</span>`).join("");
+      rows += `<tr><td class="k">${k + 1}</td><td class="i" title="index">${m.i}</td><td class="m">${cell(m.t)}</td><td class="gs">${gs || '<span class="none">—</span>'}</td></tr>`;
+    });
+    $("#mt").innerHTML = `<table class="mt"><thead><tr><th>#</th><th>Index</th><th>Match</th><th>Groups</th></tr></thead><tbody>${rows}</tbody></table>` +
+      (ms.length > SHOW ? `<p class="mt-note">Showing the first ${SHOW.toLocaleString()} of ${many}.</p>` : "");
+  };
+
+  // pasting "/pattern/flags" splits it into the two
+  reIn.addEventListener("input", (e) => {
+    const m = e.inputType === "insertFromPaste" && reIn.value.match(/^\/(.+)\/([dgimsuvy]*)$/s);
+    if (m) { reIn.value = m[1]; setFlags(m[2]); }
+    later();
+  });
+  const later = debounce(go, 150);
+  text.addEventListener("input", later);
+  rep.addEventListener("input", later);
+  // keep the highlighted copy roughly in step with the textarea as you scroll
+  text.addEventListener("scroll", () => { const hl = $("#hl"), r = text.scrollTop / Math.max(1, text.scrollHeight - text.clientHeight); hl.scrollTop = r * (hl.scrollHeight - hl.clientHeight); });
+
+  const SAMPLES = [
+    { re: "(?<year>\\d{4})-(?<month>\\d{2})-(?<day>\\d{2})", f: "g", rep: "$<day>/$<month>/$<year>",
+      text: "Release notes\n2024-03-09  First public version.\n2024-11-23  Added dark mode.\n2025-01-02  Fixed the 2025-01-01 date bug.\nNot a date: 20240-1-5 or 24-03-09." },
+    { re: "([\\w.+-]+)@([\\w-]+\\.[\\w.-]+)", f: "gi", rep: "$1 (at) $2",
+      text: "Write to hello@example.com or sales+uk@shop.example.co.uk.\nNot an address: @handle, name@, or me at example dot com." },
+    { re: "\\b(\\w+)\\s+\\1\\b", f: "gi", rep: "$1",
+      text: "This is is a test of the the doubled-word finder.\nIt ignores case: The the cat sat. It won't flag 'that that' twice... or will it? that that" },
+  ];
+  let si = -1;
+  $("#sample").addEventListener("click", () => {
+    const s = SAMPLES[(si = (si + 1) % SAMPLES.length)];
+    reIn.value = s.re; setFlags(s.f); rep.value = s.rep; text.value = s.text; go();
+  });
+
+  setFlags("g");
+  go();
+})();
+</script>
+</body>
+</html>

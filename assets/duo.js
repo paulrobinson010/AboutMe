@@ -6,6 +6,7 @@
    takes two: the first phone to join the host is its partner, anyone else
    gets "that game's full". Nothing is stored. */
 window.Duo = (() => {
+  const HERE = (document.currentScript && document.currentScript.src) || location.href;   // so pages in folders find our files too
   const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
   const RELAY = (LOCAL && new URLSearchParams(location.search).get("relay")) || "wss://relay.robbo-online.uk";
   const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -114,7 +115,7 @@ window.Duo = (() => {
   // the QR code for a link, drawn as crisp squares into a box
   let lib = null;
   const loadQR = () => lib || (lib = new Promise((res, rej) => {
-    const s = document.createElement("script"); s.src = "assets/vendor/qrcode.js";
+    const s = document.createElement("script"); s.src = new URL("vendor/qrcode.js", HERE).href;
     s.onload = () => res(window.qrcode); s.onerror = () => { lib = null; rej(); }; document.head.appendChild(s);
   }));
   const qr = async (box, url) => {

@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#07080f">
+<title>Base. — binary, octal, decimal, hex</title>
+<meta name="description" content="Convert whole numbers of any size between binary, octal, decimal, hex and any base from 2 to 36. Two's complement, a clickable bit grid, and text to UTF-8 bytes and back. Runs in your browser; nothing is sent anywhere.">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<link rel="stylesheet" href="kit.css">
+<style>
+  .sec { margin-top: 28px; color: var(--muted); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+  .stale { opacity: 0.4; }
+  .note.warn { color: var(--gold); }
+
+  /* the linked number boxes */
+  .nums { display: grid; gap: 8px; margin-top: 14px; }
+  .num { display: grid; grid-template-columns: 120px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 6px 8px 6px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); }
+  .num:focus-within { border-color: color-mix(in srgb, var(--c) 55%, transparent); }
+  .num > label, .num > .lab { color: var(--muted); font-size: 0.82rem; letter-spacing: 0.06em; display: flex; align-items: center; gap: 8px; }
+  .num .box { display: flex; align-items: baseline; min-width: 0; font-family: var(--mono); }
+  .num .pre { color: var(--faint); font-size: 14px; user-select: none; }
+  .num input.v { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; padding: 8px 4px; font-family: var(--mono); font-size: 16px; color: var(--ink); }
+  .num input.v[aria-invalid="true"] { color: #ffb3bb; text-decoration: underline wavy rgba(255, 90, 106, 0.6); }
+  .num .lab input { width: 4.2em; background: var(--bg); border: 1px solid var(--line-2); border-radius: 8px; padding: 4px 6px; font-size: 16px; color: var(--ink); outline: none; }
+  .num .lab input:focus { border-color: var(--c); }
+  @media (max-width: 520px) {
+    .num { grid-template-columns: minmax(0, 1fr) auto; padding-top: 8px; }
+    .num > label, .num > .lab { grid-column: 1 / -1; }
+  }
+
+  .kv .row > code small { color: var(--faint); font-family: "Space Grotesk", system-ui, sans-serif; font-size: 0.8rem; margin-left: 8px; }
+
+  /* the bit grid */
+  .bits { display: flex; flex-wrap: wrap; gap: 12px 16px; margin-top: 10px; }
+  .byte { display: grid; gap: 4px; }
+  .cells { display: flex; gap: 3px; }
+  .byte > span { color: var(--faint); font-size: 0.72rem; font-family: var(--mono); text-align: center; }
+  .bit { width: 32px; height: 40px; border-radius: 7px; border: 1px solid var(--line-2); background: rgba(255, 255, 255, 0.03); color: var(--faint); font-family: var(--mono); font-size: 15px; font-weight: 700; transition: background 0.12s, border-color 0.12s, color 0.12s; }
+  .bit:nth-child(4) { margin-right: 5px; }
+  .bit:hover { border-color: var(--c); }
+  .bit.on { background: color-mix(in srgb, var(--c) 24%, transparent); border-color: var(--c); color: var(--ink); box-shadow: 0 0 10px color-mix(in srgb, var(--c) 30%, transparent); }
+  @media (max-width: 520px) {
+    .bits { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .cells { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; }
+    .bit { width: auto; height: 36px; font-size: 13px; padding: 0; }
+    .bit:nth-child(4) { margin-right: 3px; }
+  }
+
+  /* text and bytes */
+  #txt, #byt { height: 170px; min-height: 120px; }
+  @media (max-width: 899px) { textarea.code { font-size: 16px; } }
+</style>
+</head>
+<body style="--c: var(--violet)">
+<div class="wrap">
+  <div class="top"><a class="back" href="../work.html">&larr; Work.</a><span class="priv">Runs in your browser</span></div>
+  <h1>Base<span>.</span></h1>
+  <p class="sub">Binary, octal, decimal, hex. Type in any box and the rest follow. Huge numbers and negatives are fine.</p>
+
+  <div class="bar">
+    <label class="opt"><input type="checkbox" id="group" checked> Group digits</label>
+    <label class="opt"><input type="checkbox" id="prefix" checked> Copy with 0b / 0o / 0x</label>
+    <span class="grow"></span>
+    <button class="btn small" id="clear">Clear</button>
+  </div>
+
+  <div class="nums" id="nums">
+    <div class="num"><label for="b2">Binary</label><div class="box"><span class="pre">0b</span><input class="v" id="b2" data-base="2" inputmode="numeric" spellcheck="false" autocomplete="off"></div><button class="btn small" data-copyv="b2">Copy</button></div>
+    <div class="num"><label for="b8">Octal</label><div class="box"><span class="pre">0o</span><input class="v" id="b8" data-base="8" inputmode="numeric" spellcheck="false" autocomplete="off"></div><button class="btn small" data-copyv="b8">Copy</button></div>
+    <div class="num"><label for="b10">Decimal</label><div class="box"><input class="v" id="b10" data-base="10" inputmode="numeric" spellcheck="false" autocomplete="off"></div><button class="btn small" data-copyv="b10">Copy</button></div>
+    <div class="num"><label for="b16">Hex</label><div class="box"><span class="pre">0x</span><input class="v" id="b16" data-base="16" spellcheck="false" autocomplete="off"></div><button class="btn small" data-copyv="b16">Copy</button></div>
+    <div class="num"><span class="lab"><label for="cb">Base</label><input type="number" id="cb" min="2" max="36" value="36" aria-label="Custom base, 2 to 36"></span><div class="box"><input class="v" id="bc" data-base="custom" spellcheck="false" autocomplete="off" aria-label="Value in the custom base"></div><button class="btn small" data-copyv="bc">Copy</button></div>
+  </div>
+  <div class="err" id="err" hidden></div>
+  <div class="stats" id="stats"></div>
+
+  <h2 class="sec">Two's complement</h2>
+  <div class="bar">
+    <div class="seg" id="width" role="group" aria-label="Bit width">
+      <button data-v="auto">Auto</button><button data-v="8">8-bit</button><button data-v="16">16-bit</button><button data-v="32">32-bit</button><button data-v="64">64-bit</button>
+    </div>
+  </div>
+  <p class="note" id="tc-note"></p>
+  <div class="kv" id="tc"></div>
+
+  <h2 class="sec">Bits</h2>
+  <p class="note" id="bits-note"></p>
+  <div class="bits" id="bits"></div>
+
+  <h2 class="sec">Text &harr; bytes</h2>
+  <div class="bar">
+    <div class="seg" id="bfmt" role="group" aria-label="Show bytes as"><button data-v="hex">Hex</button><button data-v="bin">Binary</button><button data-v="dec">Decimal</button></div>
+  </div>
+  <div class="panes two">
+    <section class="pane">
+      <div class="pane-head"><span class="name">Text</span><button class="btn small" data-clear="#txt">Clear</button><button class="btn small go" data-copy="#txt">Copy</button></div>
+      <textarea class="code wrapit" id="txt" spellcheck="false" autocomplete="off" aria-label="Text" placeholder="Type some text">Hello 👋</textarea>
+      <div class="pane-foot" id="txt-foot"></div>
+    </section>
+    <section class="pane">
+      <div class="pane-head"><span class="name">UTF-8 bytes</span><button class="btn small" data-paste="#byt">Paste</button><button class="btn small go" data-copy="#byt">Copy</button></div>
+      <textarea class="code wrapit" id="byt" spellcheck="false" autocomplete="off" aria-label="Bytes" placeholder="Or paste bytes, e.g. 48 65 6c 6c 6f"></textarea>
+      <div class="pane-foot" id="byt-foot"></div>
+    </section>
+  </div>
+  <div class="err" id="err2" hidden></div>
+
+  <p class="foot">Nothing you paste leaves this page.</p>
+</div>
+<script src="kit.js"></script>
+<script>
+(() => {
+  const { $, $$, seg, copy, esc, n, utf8, fromUtf8 } = Kit;
+  const DIG = "0123456789abcdefghijklmnopqrstuvwxyz";
+  const NAME = { 2: "binary", 8: "octal", 10: "decimal", 16: "hex" };
+  const PRE = { 2: "0b", 8: "0o", 16: "0x" };
+  const err = $("#err"), boxes = $$("input.v");
+  const bname = (b) => NAME[b] || `base-${b}`;
+  const cbase = () => { const b = +$("#cb").value; return Number.isInteger(b) && b >= 2 && b <= 36 ? b : null; };
+  const baseOf = (el) => el.dataset.base === "custom" ? cbase() : +el.dataset.base;
+  const abs = (x) => x < 0n ? -x : x;
+  const bitlen = (x) => x === 0n ? 0 : abs(x).toString(2).length;
+
+  // ---------- reading a number ----------
+  const allowed = (b) => b === 2 ? "0 and 1" : b <= 10 ? `0–${b - 1}` : `0–9 and a–${DIG[b - 1]}`;
+  const parse = (raw, base) => {
+    const r0 = raw.replace(/\s+$/, "");
+    let s = r0.replace(/^\s+/, ""), neg = false;
+    if (/^[+-]/.test(s)) { neg = s[0] === "-"; s = s.slice(1).replace(/^\s+/, ""); }
+    const pm = /^0([box])/i.exec(s);
+    if (pm) {
+      // a box takes its own prefix; the decimal box takes any of them (it has no letters of its own)
+      const pb = { b: 2, o: 8, x: 16 }[pm[1].toLowerCase()];
+      if (pb === base || base === 10) { base = pb; s = s.slice(2); }
+    } else if (base === 16 && s[0] === "#") s = s.slice(1);
+    const off = r0.length - s.length;
+    let digits = "";
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i], d = DIG.indexOf(ch.toLowerCase());
+      if (/[\s_]/.test(ch) || (ch === "," && base === 10)) continue;           // grouping is fine
+      if (d < 0 || d >= base) {
+        const pos = off + i + 1;
+        if (ch === ".") return { error: `Whole numbers only: there's a “.” at position ${pos}.` };
+        if (ch === "-" || ch === "+") return { error: `“${ch}” can only go at the very start (found at position ${pos}).` };
+        const name = bname(base);
+        return { error: `“${ch}” isn't a ${name} digit (position ${pos}). ${name[0].toUpperCase() + name.slice(1)} uses ${allowed(base)}.` };
+      }
+      digits += ch;
+    }
+    if (!digits) return { empty: true };
+    let v;
+    if (base === 10 || PRE[base]) v = BigInt((PRE[base] || "") + digits);
+    else { v = 0n; const B = BigInt(base); for (const ch of digits.toLowerCase()) v = v * B + BigInt(DIG.indexOf(ch)); }
+    return { v: neg ? -v : v };
+  };
+
+  // ---------- showing it ----------
+  const group = (s, k, sep) => { let o = ""; for (let i = s.length; i > 0; i -= k) o = s.slice(Math.max(0, i - k), i) + (o ? sep + o : ""); return o; };
+  const grouped = (s, base) => !$("#group").checked ? s : base === 2 || base === 16 ? group(s, 4, " ") : base === 10 ? group(s, 3, ",") : s;
+  const show = (v, base) => (v < 0n ? "-" : "") + grouped(abs(v).toString(base), base);
+
+  let v = 255n, tcVals = [];
+  const W = seg($("#width"), () => renderRest(), "auto");
+  // the bit width in use: the one chosen, or the smallest standard one that holds the number
+  const widthFor = (x) => {
+    if (W.get() !== "auto") return +W.get();
+    for (const w of [8, 16, 32, 64]) if (x < 0n ? x >= -(1n << BigInt(w - 1)) : x < 1n << BigInt(w)) return w;
+    return Math.ceil((x < 0n ? (-x - 1n).toString(2).length + 1 : bitlen(x)) / 8) * 8;
+  };
+
+  const renderRest = () => {
+    // stats
+    if (v == null) { $("#stats").innerHTML = ""; $("#tc").innerHTML = ""; $("#tc-note").textContent = ""; $("#bits").innerHTML = ""; $("#bits-note").textContent = ""; return; }
+    const bl = bitlen(v), types = [8, 16, 32, 64, 128];
+    const u = v >= 0n ? types.find((w) => v < 1n << BigInt(w)) : null, s = types.find((w) => v >= -(1n << BigInt(w - 1)) && v < 1n << BigInt(w - 1));
+    const fits = [u && "u" + u, s && "i" + s].filter(Boolean).join(" · ") || "over 128 bits";
+    $("#stats").innerHTML = [[bl.toLocaleString(), v < 0n ? "bits (size, no sign)" : "bit length"], [Math.max(1, Math.ceil(bl / 8)).toLocaleString(), "bytes"], [abs(v).toString().length.toLocaleString(), "decimal digits"], [fits, "smallest type"]]
+      .map(([a, b]) => `<div class="stat"><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join("");
+
+    // two's complement
+    const w = widthFor(v), W1 = BigInt(w), un = BigInt.asUintN(w, v), sg = BigInt.asIntN(w, v);
+    const ok = v >= -(1n << (W1 - 1n)) && v < 1n << W1;
+    const tn = $("#tc-note");
+    tn.className = "note" + (ok ? "" : " warn");
+    tn.textContent = !ok ? `${v} doesn't fit in ${w} bits, so these are its lowest ${w} bits (it wraps round).`
+      : W.get() === "auto" ? `${w} bits is the smallest standard width that holds it.` : "";
+    const b2 = un.toString(2).padStart(w, "0"), b16 = un.toString(16).padStart(w / 4, "0");
+    const rows = [[`${w}-bit binary`, b2, $("#group").checked ? group(b2, 4, " ") : b2], [`${w}-bit hex`, b16, $("#group").checked ? group(b16, 4, " ") : b16], ["Unsigned", un.toString(), ""], ["Signed", sg.toString(), sg !== un ? "top bit set, so negative" : ""]];
+    tcVals = rows.map((r) => r[1]);
+    $("#tc").innerHTML = rows.map(([k, val, disp], i) => `<div class="row"><span>${k}</span><code>${esc(i < 2 ? disp : val)}${i >= 2 && disp ? `<small>${esc(disp)}</small>` : ""}</code><button class="btn small" data-i="${i}">Copy</button></div>`).join("");
+
+    // the bit grid
+    const bn = $("#bits-note"), box = $("#bits");
+    if (w > 64) { box.innerHTML = ""; bn.textContent = `The grid goes up to 64 bits; this number needs ${w}.`; return; }
+    bn.textContent = `Tap a bit to flip it. Showing ${w} bits${v < 0n ? ", two's complement" : ""}.`;
+    let html = "";
+    for (let byte = w / 8 - 1; byte >= 0; byte--) {
+      html += '<div class="byte"><div class="cells">';
+      for (let i = byte * 8 + 7; i >= byte * 8; i--) {
+        const on = (un >> BigInt(i)) & 1n;
+        html += `<button class="bit${on ? " on" : ""}" data-bit="${i}" aria-pressed="${!!on}" title="Bit ${i} = ${(1n << BigInt(i)).toLocaleString()}">${on}</button>`;
+      }
+      html += `</div><span>${byte * 8 + 7}–${byte * 8}</span></div>`;
+    }
+    box.innerHTML = html;
+  };
+
+  // fill every box except the one being typed in
+  const render = (except) => {
+    for (const el of boxes) {
+      if (el === except) continue;
+      const b = baseOf(el);
+      el.value = v == null || !b ? "" : show(v, b);
+      el.removeAttribute("aria-invalid");
+    }
+    $("#nums").classList.remove("stale");
+    renderRest();
+  };
+
+  const onType = (el) => {
+    err.hidden = true; el.removeAttribute("aria-invalid");
+    const b = baseOf(el);
+    if (!b) { err.textContent = "The custom base has to be a whole number from 2 to 36."; err.hidden = false; return; }
+    const r = parse(el.value, b);
+    if (r.error) {
+      err.textContent = r.error; err.hidden = false; el.setAttribute("aria-invalid", "true");
+      boxes.forEach((x) => x !== el && x.closest(".num").classList.add("stale"));
+      return;
+    }
+    boxes.forEach((x) => x.closest(".num").classList.remove("stale"));
+    v = r.empty ? null : r.v;
+    render(el);
+  };
+  boxes.forEach((el) => {
+    el.addEventListener("input", () => onType(el));
+    el.addEventListener("blur", () => { if (err.hidden && v != null && el.value.trim()) el.value = show(v, baseOf(el)); });   // tidy up what was typed
+  });
+  $("#cb").addEventListener("input", () => {
+    err.hidden = true;
+    if (!cbase()) { err.textContent = "The custom base has to be a whole number from 2 to 36."; err.hidden = false; $("#bc").value = ""; return; }
+    $("#bc").value = v == null ? "" : show(v, cbase());
+  });
+  $("#group").addEventListener("change", () => render(null));
+  $("#clear").addEventListener("click", () => { v = null; err.hidden = true; boxes.forEach((x) => x.closest(".num").classList.remove("stale")); render(null); $("#b10").focus(); });
+
+  // copying: the digits without grouping, with a prefix if wanted
+  $$("[data-copyv]").forEach((btn) => btn.addEventListener("click", () => {
+    const el = $("#" + btn.dataset.copyv), b = baseOf(el);
+    if (v == null || !b) return copy("");
+    copy((v < 0n ? "-" : "") + ($("#prefix").checked ? PRE[b] || "" : "") + abs(v).toString(b));
+  }));
+  $("#tc").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-i]"); if (!b) return;
+    const i = +b.dataset.i, p = $("#prefix").checked ? ["0b", "0x", "", ""][i] : "";
+    copy(p + tcVals[i]);
+  });
+
+  // flipping a bit: positive numbers just flip it; negative ones flip within the width and stay signed
+  $("#bits").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-bit]"); if (!b || v == null) return;
+    const i = +b.dataset.bit, w = widthFor(v), bit = 1n << BigInt(i);
+    v = v < 0n ? BigInt.asIntN(w, BigInt.asUintN(w, v) ^ bit) : v ^ bit;
+    err.hidden = true; boxes.forEach((x) => x.closest(".num").classList.remove("stale"));
+    render(null);
+    const again = $(`#bits [data-bit="${i}"]`); if (again) again.focus();
+  });
+
+  // ---------- text ↔ bytes ----------
+  const txt = $("#txt"), byt = $("#byt"), err2 = $("#err2");
+  let bytes = utf8(txt.value);
+  const F = seg($("#bfmt"), () => { err2.hidden = true; showBytes(); }, "hex");
+  const feet = () => {
+    $("#txt-foot").textContent = `${n([...txt.value].length, "character")}`;
+    $("#byt-foot").textContent = `${n(bytes.length, "byte")}`;
+  };
+  const showBytes = () => {
+    const f = F.get();
+    byt.value = [...bytes].map((b) => f === "hex" ? b.toString(16).padStart(2, "0") : f === "bin" ? b.toString(2).padStart(8, "0") : String(b)).join(" ");
+    feet();
+  };
+  const cut = (t) => t.length > 24 ? t.slice(0, 24) + "…" : t;
+  const parseBytes = (s, f) => {
+    let t = s.trim();
+    if (f === "hex") t = t.replace(/0x|\\x|%/gi, " ");          // 0x48, \x48 and %48 all work
+    if (f === "bin") t = t.replace(/0b/gi, " ");
+    const toks = t.split(/[\s,;:]+/).filter(Boolean), outB = [];
+    const size = f === "hex" ? 2 : 8, re = f === "hex" ? /^[0-9a-f]+$/i : /^[01]+$/, word = f === "hex" ? "hex" : "binary";
+    for (const tok of toks) {
+      if (f === "dec") {
+        if (!/^\d+$/.test(tok)) return { error: `“${cut(tok)}” isn't a whole number (byte ${outB.length + 1}).` };
+        if (+tok > 255) return { error: `${cut(tok)} is more than 255, so it isn't a byte (byte ${outB.length + 1}).` };
+        outB.push(+tok); continue;
+      }
+      if (!re.test(tok)) { const ch = [...tok].find((c) => !re.test(c)); return { error: `“${ch}” isn't a ${word} digit (in “${cut(tok)}”).` }; }
+      if (tok.length > size && tok.length % size) return { error: `“${cut(tok)}” doesn't split evenly into ${f === "hex" ? "two-digit" : "eight-bit"} bytes. Add a leading 0, or spaces between bytes.` };
+      for (let i = 0; i < tok.length; i += size) outB.push(parseInt(tok.slice(i, i + size), f === "hex" ? 16 : 2));
+    }
+    return { bytes: new Uint8Array(outB) };
+  };
+  txt.addEventListener("input", () => { err2.hidden = true; bytes = utf8(txt.value); showBytes(); });
+  byt.addEventListener("input", () => {
+    err2.hidden = true;
+    const r = parseBytes(byt.value, F.get());
+    if (r.error) { err2.textContent = r.error; err2.hidden = false; return; }
+    bytes = r.bytes;
+    try { txt.value = fromUtf8(bytes); }
+    catch (_) { txt.value = new TextDecoder().decode(bytes); err2.textContent = "Those bytes aren't valid UTF-8, so the broken parts show as �."; err2.hidden = false; }
+    feet();
+  });
+
+  render(null);
+  showBytes();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#07080f">
+<title>Hash. — MD5, SHA-256, HMAC and CRC32</title>
+<meta name="description" content="Hash text or a file with MD5, SHA-1, SHA-256, SHA-384, SHA-512 and CRC32, make an HMAC, and check a hash you were given. Runs in your browser; nothing is sent anywhere.">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<link rel="stylesheet" href="kit.css">
+<style>
+  #inpane textarea.code { flex: 1; }   /* fill the pane when the digests beside it are taller */
+  .stack { display: grid; gap: 8px; align-content: start; min-width: 0; }
+  .stack .kv { margin-top: 0; }
+  .kv .row > span b { display: block; color: var(--ink); font-size: 0.95rem; letter-spacing: 0.02em; }
+  .kv .row > span small { color: var(--faint); font-size: 0.75rem; }
+  .kv .row > code:empty::before { content: "—"; color: var(--faint); }
+  .kv .row.match { border-color: var(--turf); background: color-mix(in srgb, var(--turf) 8%, var(--panel)); }
+  .kv .row.match > span b::after { content: " ✓"; color: var(--turf); }
+  .cmp { display: grid; gap: 8px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); margin-top: 6px; }
+  .cmp .field input { flex: 1; font-family: var(--mono); }
+  .cmp .field { display: flex; }
+  #cmp-res { font-size: 0.9rem; }
+  #cmp-res.no { color: #ff8f9b; }
+  .keyrow { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; flex: 1 1 340px; }
+  .keyrow .field:first-child { flex: 1 1 220px; }
+  .keyrow .field:first-child input { flex: 1; width: 100%; font-family: var(--mono); }
+
+  /* a file in place of the text box */
+  .fcard { display: grid; place-items: center; align-content: center; gap: 6px; padding: 28px 16px; text-align: center; min-height: 200px; flex: 1; }
+  .fcard b { font-size: 1.05rem; overflow-wrap: anywhere; }
+  .fcard .note { margin: 0; }
+  .pane.over { border-color: var(--c); background: color-mix(in srgb, var(--c) 6%, var(--panel)); }
+</style>
+</head>
+<body style="--c: var(--turf)">
+<div class="wrap">
+  <div class="top"><a class="back" href="../work.html">&larr; Work.</a><span class="priv">Runs in your browser</span></div>
+  <h1>Hash<span>.</span></h1>
+  <p class="sub">MD5, SHA-1, SHA-2 and CRC32 of some text or a file, all at once. Make an HMAC with a key, or paste a hash you were given to check it.</p>
+
+  <div class="bar">
+    <div class="seg" id="mode" role="group" aria-label="Plain hash or HMAC">
+      <button data-v="hash">Hash</button>
+      <button data-v="hmac">HMAC</button>
+    </div>
+    <div class="seg" id="fmt" role="group" aria-label="Output format">
+      <button data-v="hex">hex</button>
+      <button data-v="HEX">HEX</button>
+      <button data-v="b64">Base64</button>
+    </div>
+    <div class="keyrow" id="keyrow" hidden>
+      <label class="field">Key <input id="key" autocomplete="off" spellcheck="false" placeholder="The HMAC key"></label>
+      <label class="field">as <select id="keyfmt"><option value="text">Text (UTF-8)</option><option value="hex">Hex</option><option value="b64">Base64</option></select></label>
+    </div>
+  </div>
+
+  <div class="panes two">
+    <section class="pane" id="inpane">
+      <div class="pane-head"><span class="name" id="in-name">Text</span>
+        <button class="btn small" id="sample">Sample</button>
+        <button class="btn small" id="pick">File…</button>
+        <button class="btn small" data-paste="#in">Paste</button>
+        <button class="btn small" id="clear">Clear</button>
+      </div>
+      <input type="file" id="file" hidden>
+      <textarea class="code wrapit" id="in" spellcheck="false" autocomplete="off" placeholder="Type or paste text, or drop a file here"></textarea>
+      <div class="fcard" id="fcard" hidden>
+        <b id="fname"></b>
+        <span class="note" id="fmeta"></span>
+        <button class="btn small" id="back">&larr; Back to text</button>
+      </div>
+      <div class="pane-foot" id="in-foot"></div>
+    </section>
+    <div class="stack">
+      <div class="kv" id="rows"></div>
+      <div class="cmp">
+        <label class="field">Compare <input id="cmp" autocomplete="off" spellcheck="false" placeholder="Paste the hash you expect"></label>
+        <span id="cmp-res" class="note" style="margin:0">Paste a hash (hex or Base64) to see which one it matches.</span>
+      </div>
+      <p class="note" id="utf8-note">Text is hashed as its UTF-8 bytes, exactly as typed: a trailing newline or space changes every hash.</p>
+    </div>
+  </div>
+  <div class="err" id="err" hidden></div>
+  <p class="foot">Nothing you paste leaves this page.</p>
+</div>
+<script src="kit.js"></script>
+<script>
+(() => {
+  const { $, $$, seg, utf8, debounce, n, fmtBytes, copy, readFile, esc } = Kit;
+  const inp = $("#in"), err = $("#err");
+
+  /* ---------- MD5 (RFC 1321): WebCrypto doesn't offer it, so it's done here ---------- */
+  const MD5_K = new Int32Array(64).map((_, i) => Math.floor(Math.abs(Math.sin(i + 1)) * 2 ** 32));
+  const MD5_S = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
+  const md5 = (msg) => {
+    const len = msg.length, buf = new Uint8Array((Math.floor((len + 8) / 64) + 1) * 64);
+    buf.set(msg); buf[len] = 0x80;                                   // pad: a 1 bit, zeros, then the bit length (little-endian)
+    const dv = new DataView(buf.buffer);
+    dv.setUint32(buf.length - 8, (len * 8) >>> 0, true);
+    dv.setUint32(buf.length - 4, Math.floor(len / 0x20000000), true);
+    let a0 = 0x67452301, b0 = 0xefcdab89 | 0, c0 = 0x98badcfe | 0, d0 = 0x10325476;
+    const M = new Int32Array(16);
+    for (let off = 0; off < buf.length; off += 64) {
+      for (let i = 0; i < 16; i++) M[i] = dv.getInt32(off + i * 4, true);
+      let A = a0, B = b0, C = c0, D = d0;
+      for (let i = 0; i < 64; i++) {
+        let F, g;
+        if (i < 16) { F = (B & C) | (~B & D); g = i; }
+        else if (i < 32) { F = (D & B) | (~D & C); g = (5 * i + 1) & 15; }
+        else if (i < 48) { F = B ^ C ^ D; g = (3 * i + 5) & 15; }
+        else { F = C ^ (B | ~D); g = (7 * i) & 15; }
+        const s = MD5_S[(i >> 4) * 4 + (i & 3)];
+        F = (F + A + MD5_K[i] + M[g]) | 0;
+        A = D; D = C; C = B;
+        B = (B + ((F << s) | (F >>> (32 - s)))) | 0;
+      }
+      a0 = (a0 + A) | 0; b0 = (b0 + B) | 0; c0 = (c0 + C) | 0; d0 = (d0 + D) | 0;
+    }
+    const out = new DataView(new ArrayBuffer(16));
+    [a0, b0, c0, d0].forEach((v, i) => out.setInt32(i * 4, v, true));
+    return new Uint8Array(out.buffer);
+  };
+  // HMAC (RFC 2104) around MD5; block size 64
+  const hmacMd5 = (key, msg) => {
+    if (key.length > 64) key = md5(key);
+    const k = new Uint8Array(64); k.set(key);
+    const ipad = new Uint8Array(64 + msg.length), opad = new Uint8Array(64 + 16);
+    for (let i = 0; i < 64; i++) { ipad[i] = k[i] ^ 0x36; opad[i] = k[i] ^ 0x5c; }
+    ipad.set(msg, 64); opad.set(md5(ipad), 64);
+    return md5(opad);
+  };
+
+  /* ---------- CRC32 (the zip/PNG one, polynomial EDB88320) ---------- */
+  const CRC_T = new Int32Array(256).map((_, k) => { let c = k; for (let j = 0; j < 8; j++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c; });
+  const crc32 = (b) => {
+    let c = -1;
+    for (let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 255] ^ (c >>> 8);
+    const out = new DataView(new ArrayBuffer(4)); out.setUint32(0, (c ^ -1) >>> 0);
+    return new Uint8Array(out.buffer);
+  };
+
+  /* ---------- the rows ---------- */
+  const sha = (name) => async (b) => new Uint8Array(await crypto.subtle.digest(name, b));
+  // An empty HMAC key is legal, but WebCrypto won't import one. Keys are zero-padded to the block size,
+  // so a block of zeros gives exactly the same HMAC.
+  const hmac = (hash, block) => async (b, key) => {
+    const k = await crypto.subtle.importKey("raw", key.length ? key : new Uint8Array(block), { name: "HMAC", hash }, false, ["sign"]);
+    return new Uint8Array(await crypto.subtle.sign("HMAC", k, b));
+  };
+  const ROWS = {
+    hash: [
+      ["MD5", "128-bit · broken, checksums only", async (b) => md5(b)],
+      ["SHA-1", "160-bit · broken, checksums only", sha("SHA-1")],
+      ["SHA-256", "256-bit", sha("SHA-256")],
+      ["SHA-384", "384-bit", sha("SHA-384")],
+      ["SHA-512", "512-bit", sha("SHA-512")],
+      ["CRC32", "32-bit · error check, not security", async (b) => crc32(b)],
+    ],
+    hmac: [
+      ["HMAC-MD5", "128-bit · legacy", async (b, k) => hmacMd5(k, b)],
+      ["HMAC-SHA-1", "160-bit · still sound as an HMAC", hmac("SHA-1", 64)],
+      ["HMAC-SHA-256", "256-bit", hmac("SHA-256", 64)],
+      ["HMAC-SHA-384", "384-bit", hmac("SHA-384", 128)],
+      ["HMAC-SHA-512", "512-bit", hmac("SHA-512", 128)],
+    ],
+  };
+
+  const toHex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  const toB64 = (b) => btoa(String.fromCharCode(...b));
+  const show = (b) => { const f = fmtSeg.get(); return f === "b64" ? toB64(b) : f === "HEX" ? toHex(b).toUpperCase() : toHex(b); };
+
+  let file = null, fileBytes = null, results = [], seq = 0;
+
+  const keyBytes = () => {
+    const v = $("#key").value, f = $("#keyfmt").value;
+    if (f === "text") return utf8(v);
+    if (f === "hex") {
+      const t = v.replace(/0x|[\s:]/gi, "");
+      if (/[^0-9a-f]/i.test(t) || t.length % 2) throw new Error("The key isn't valid hex (pairs of 0–9, a–f)");
+      return Uint8Array.from(t.match(/../g) || [], (h) => parseInt(h, 16));
+    }
+    try { const t = v.replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/"); return Uint8Array.from(atob(t + "=".repeat((4 - (t.length % 4)) % 4)), (c) => c.charCodeAt(0)); }
+    catch (_) { throw new Error("The key isn't valid Base64"); }
+  };
+
+  const draw = () => {
+    const rows = ROWS[modeSeg.get()];
+    $("#rows").innerHTML = rows.map(([name, about], i) =>
+      `<div class="row" data-i="${i}"><span><b>${esc(name)}</b><small>${esc(about)}</small></span><code id="d${i}">${results[i] ? esc(show(results[i])) : ""}</code><button class="btn small" data-i="${i}">Copy</button></div>`).join("");
+    compare();
+  };
+
+  const run = async () => {
+    const my = ++seq, mode = modeSeg.get();
+    err.hidden = true;
+    $("#keyrow").hidden = mode !== "hmac";
+    const data = file ? fileBytes : utf8(inp.value);
+    $("#in-foot").textContent = file ? `${n(data.length, "byte")}` : inp.value ? `${n([...inp.value].length, "char")} · ${n(data.length, "byte")} as UTF-8` : "Empty: these are the hashes of nothing";
+    if (!data) return;   // a file still loading
+    let key = null;
+    if (mode === "hmac") { try { key = keyBytes(); } catch (e) { results = []; draw(); err.textContent = e.message; err.hidden = false; return; } }
+    if (!crypto.subtle) { err.textContent = "This browser can't hash here: WebCrypto needs a secure (https) page."; err.hidden = false; return; }
+    if (data.length > 5e7) { $("#in-foot").textContent += " · hashing…"; await new Promise((r) => setTimeout(r, 30)); }
+    const t0 = performance.now();
+    const out = await Promise.all(ROWS[mode].map(([, , fn]) => fn(data, key)));
+    if (my !== seq) return;   // something changed while we were busy
+    results = out; draw();
+    if (data.length > 1e6) $("#in-foot").textContent = $("#in-foot").textContent.replace(" · hashing…", "") + ` · ${Math.round(performance.now() - t0)} ms`;
+  };
+
+  // which row (if any) matches the hash you pasted, in hex or Base64, any case
+  const compare = () => {
+    const raw = $("#cmp").value.trim(), res = $("#cmp-res");
+    $$("#rows .row").forEach((r) => r.classList.remove("match"));
+    res.className = "note";
+    if (!raw) { res.textContent = "Paste a hash (hex or Base64) to see which one it matches."; return; }
+    const hexish = raw.replace(/^(0x)|[\s:-]/gi, "").toLowerCase();
+    const b64ish = raw.replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/").replace(/=+$/, "");
+    const hits = [];
+    results.forEach((b, i) => { if (b && (toHex(b) === hexish || toB64(b).replace(/=+$/, "") === b64ish)) hits.push(i); });
+    hits.forEach((i) => $(`#rows .row[data-i="${i}"]`).classList.add("match"));
+    const names = hits.map((i) => ROWS[modeSeg.get()][i][0]);
+    if (hits.length) { res.className = "ok"; res.textContent = `✓ Matches ${names.join(" and ")}`; }
+    else { res.className = "no"; res.textContent = `✗ None of these match${/^[0-9a-f]+$/.test(hexish) ? ` (yours is ${hexish.length * 4}-bit hex)` : ""}. Check the input, ${modeSeg.get() === "hmac" ? "the key, " : ""}and for stray spaces or newlines.`; }
+  };
+
+  const modeSeg = seg($("#mode"), () => { results = []; run(); }, "hash");
+  const fmtSeg = seg($("#fmt"), draw, "hex");
+  $("#rows").addEventListener("click", (e) => { const b = e.target.closest("button[data-i]"); if (b) copy($("#d" + b.dataset.i).textContent, ROWS[modeSeg.get()][b.dataset.i][0] + " copied"); });
+  inp.addEventListener("input", debounce(run, 100));
+  $("#key").addEventListener("input", debounce(run, 120));
+  $("#keyfmt").addEventListener("change", run);
+  $("#cmp").addEventListener("input", compare);
+
+  /* ---------- files ---------- */
+  const useFile = async (f) => {
+    if (!f) return;
+    file = f; fileBytes = null;
+    inp.hidden = true; $("#fcard").hidden = false; $("#in-name").textContent = "File";
+    $("#fname").textContent = f.name; $("#fmeta").textContent = `${fmtBytes(f.size)} · ${f.type || "unknown type"} · reading…`;
+    $("#utf8-note").hidden = true;
+    try { fileBytes = new Uint8Array(await readFile(f, "buffer")); }
+    catch (e) { err.textContent = "Couldn't read that file: " + e.message; err.hidden = false; return; }
+    if (file !== f) return;
+    $("#fmeta").textContent = `${fmtBytes(f.size)} · ${f.type || "unknown type"}`;
+    run();
+  };
+  const toText = () => {
+    file = fileBytes = null; $("#file").value = "";
+    inp.hidden = false; $("#fcard").hidden = true; $("#in-name").textContent = "Text"; $("#utf8-note").hidden = false;
+    run();
+  };
+  $("#pick").addEventListener("click", () => $("#file").click());
+  $("#file").addEventListener("change", (e) => useFile(e.target.files[0]));
+  $("#back").addEventListener("click", () => { toText(); inp.focus(); });
+  $("#clear").addEventListener("click", () => { inp.value = ""; toText(); inp.focus(); });
+  $("#sample").addEventListener("click", () => { inp.value = "The quick brown fox jumps over the lazy dog"; if (file) toText(); else run(); });
+  const pane = $("#inpane");
+  ["dragenter", "dragover"].forEach((t) => pane.addEventListener(t, (e) => { e.preventDefault(); pane.classList.add("over"); }));
+  ["dragleave", "drop"].forEach((t) => pane.addEventListener(t, (e) => { if (t === "dragleave" && pane.contains(e.relatedTarget)) return; pane.classList.remove("over"); }));
+  pane.addEventListener("drop", (e) => { e.preventDefault(); if (e.dataTransfer.files[0]) useFile(e.dataTransfer.files[0]); });
+
+  run();
+})();
+</script>
+</body>
+</html>

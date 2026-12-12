@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#07080f">
+<title>Diff. — compare two texts</title>
+<meta name="description" content="Compare two texts line by line, with the changed words highlighted. Unified or side-by-side, ignore whitespace or case, hide unchanged lines. Runs in your browser; nothing is sent anywhere.">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<link rel="stylesheet" href="kit.css">
+<style>
+  .panes.two textarea.code { height: 230px; min-height: 160px; }
+  @media (max-width: 899px) { .panes.two textarea.code { height: 180px; } }
+
+  .result { margin-top: 16px; }
+  .sum { font-family: var(--mono); font-size: 0.9rem; color: var(--muted); white-space: nowrap; }
+  .sum .add { color: var(--turf); } .sum .rem { color: var(--red); }
+  .scroll { overflow-x: auto; }
+  .empty { padding: 18px 14px; color: var(--faint); }
+  .empty.same { color: var(--turf); }
+
+  /* the diff itself: a table so the gutters line up; long lines wrap instead of scrolling */
+  .diff { width: 100%; border-collapse: collapse; table-layout: fixed; font-family: var(--mono); font-size: 13px; line-height: 1.5; tab-size: 4; }
+  .diff tr { height: 1.5em; }
+  .diff td { padding: 0 10px 0 8px; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+  .diff td.no { padding: 0 8px 0 4px; text-align: right; color: var(--faint); user-select: none; -webkit-user-select: none; font-variant-numeric: tabular-nums; }
+  .diff td.sg { padding: 0; text-align: center; color: var(--faint); user-select: none; -webkit-user-select: none; }
+  .diff .del { background: rgba(255, 90, 106, 0.11); }
+  .diff .ins { background: rgba(57, 255, 136, 0.09); }
+  .diff td.no.del { background: rgba(255, 90, 106, 0.18); color: #ffb3bb; }
+  .diff td.no.ins { background: rgba(57, 255, 136, 0.15); color: #a6ffc9; }
+  .diff td.sg.del { color: var(--red); } .diff td.sg.ins { color: var(--turf); }
+  .diff mark { color: inherit; border-radius: 3px; }
+  .diff .del mark { background: rgba(255, 90, 106, 0.42); }
+  .diff .ins mark { background: rgba(57, 255, 136, 0.32); }
+  .diff td.none { background: repeating-linear-gradient(-45deg, transparent 0 5px, rgba(255, 255, 255, 0.03) 5px 10px); }
+  .diff td.mid { border-left: 1px solid var(--line); }
+  .diff tr.gap td { padding: 0; }
+  .diff tr.gap button { display: block; width: 100%; padding: 5px 12px; color: var(--muted); background: rgba(167, 123, 255, 0.06); border-block: 1px solid var(--line); font-family: var(--mono); font-size: 12px; text-align: left; }
+  .diff tr.gap button:hover { color: var(--ink); background: rgba(167, 123, 255, 0.12); }
+  @media (max-width: 620px) { .diff.side { font-size: 11.5px; } .diff.side td { padding: 0 4px; } .diff.side td.no { padding: 0 4px 0 2px; } }
+</style>
+</head>
+<body style="--c: var(--orange)">
+<div class="wrap">
+  <div class="top"><a class="back" href="../work.html">&larr; Work.</a><span class="priv">Runs in your browser</span></div>
+  <h1>Diff<span>.</span></h1>
+  <p class="sub">Compare two texts line by line, with the changed words picked out. Paste the original on the left and the changed version on the right.</p>
+
+  <div class="bar">
+    <div class="seg" id="view" role="group" aria-label="View">
+      <button data-v="unified">Unified</button>
+      <button data-v="side">Side by side</button>
+    </div>
+    <label class="opt"><input type="checkbox" id="ctx" checked> Hide unchanged</label>
+    <label class="opt"><input type="checkbox" id="iws"> Ignore whitespace</label>
+    <label class="opt"><input type="checkbox" id="icase"> Ignore case</label>
+    <span class="grow"></span>
+    <button class="btn small" id="swap" title="Swap the two sides">&#8644; Swap</button>
+    <button class="btn small" id="sample">Sample</button>
+  </div>
+
+  <div class="panes two">
+    <section class="pane">
+      <div class="pane-head"><span class="name">Original</span>
+        <button class="btn small" data-paste="#a">Paste</button>
+        <button class="btn small" data-clear="#a">Clear</button>
+      </div>
+      <textarea class="code" id="a" spellcheck="false" autocomplete="off" placeholder="The original text"></textarea>
+      <div class="pane-foot" id="a-foot"></div>
+    </section>
+    <section class="pane">
+      <div class="pane-head"><span class="name">Changed</span>
+        <button class="btn small" data-paste="#b">Paste</button>
+        <button class="btn small" data-clear="#b">Clear</button>
+      </div>
+      <textarea class="code" id="b" spellcheck="false" autocomplete="off" placeholder="The changed text"></textarea>
+      <div class="pane-foot" id="b-foot"></div>
+    </section>
+  </div>
+
+  <section class="pane result">
+    <div class="pane-head"><span class="name">Differences</span><span class="sum" id="sum"></span></div>
+    <div class="scroll" id="res"><p class="empty">Paste two texts to compare them.</p></div>
+  </section>
+  <p class="note" id="note" hidden></p>
+  <p class="foot">Nothing you paste leaves this page.</p>
+</div>
+<script src="kit.js"></script>
+<script>
+(() => {
+  const { $, seg, esc, debounce, n } = Kit;
+  const A = $("#a"), B = $("#b");
+  const CONTEXT = 3;
+
+  // ---------- Myers' O(ND) diff on two arrays of ints ----------
+  // Returns a list of ["=", i, j] / ["-", i] / ["+", j], or null if it would need more than maxD edits.
+  // Keeps a snapshot of the frontier per step (sizes 1, 3, 5…) to walk back along.
+  const myers = (a, b, maxD) => {
+    const n = a.length, m = b.length, max = n + m, off = max + 1;
+    const v = new Int32Array(2 * max + 3), trace = [];
+    for (let d = 0; d <= max; d++) {
+      if (d > maxD) return null;
+      trace.push(v.slice(off - d, off + d + 1));
+      for (let k = -d; k <= d; k += 2) {
+        let x = (k === -d || (k !== d && v[off + k - 1] < v[off + k + 1])) ? v[off + k + 1] : v[off + k - 1] + 1, y = x - k;
+        while (x < n && y < m && a[x] === b[y]) { x++; y++; }
+        v[off + k] = x;
+        if (x >= n && y >= m) return backtrack(trace, n, m);
+      }
+    }
+    return backtrack(trace, n, m);
+  };
+  const backtrack = (trace, n, m) => {
+    const ops = [];
+    let x = n, y = m;
+    for (let d = trace.length - 1; d >= 0; d--) {
+      const vv = trace[d], k = x - y;
+      let pk = 0, px = 0;
+      if (d > 0) { pk = (k === -d || (k !== d && vv[k - 1 + d] < vv[k + 1 + d])) ? k + 1 : k - 1; px = vv[pk + d]; }
+      const py = px - pk;
+      while (x > px && y > py) { x--; y--; ops.push(["=", x, y]); }
+      if (d > 0) { if (x === px) ops.push(["+", y - 1]); else ops.push(["-", x - 1]); }
+      x = px; y = py;
+    }
+    return ops.reverse();
+  };
+
+  // diff two lists of keys: strip the common ends first (cheap, and usually most of the text)
+  const diffKeys = (ka, kb, maxD) => {
+    let s = 0; while (s < ka.length && s < kb.length && ka[s] === kb[s]) s++;
+    let e = 0; while (e < ka.length - s && e < kb.length - s && ka[ka.length - 1 - e] === kb[kb.length - 1 - e]) e++;
+    const ma = ka.slice(s, ka.length - e), mb = kb.slice(s, kb.length - e);
+    let mid = myers(ma, mb, maxD), exact = true;
+    if (!mid) { exact = false; mid = [...ma.map((_, i) => ["-", i]), ...mb.map((_, j) => ["+", j])]; }   // too different: replace the lot
+    const ops = [];
+    for (let i = 0; i < s; i++) ops.push(["=", i, i]);
+    for (const o of mid) ops.push(o[0] === "=" ? ["=", o[1] + s, o[2] + s] : o[0] === "-" ? ["-", o[1] + s] : ["+", o[1] + s]);
+    for (let i = 0; i < e; i++) ops.push(["=", ka.length - e + i, kb.length - e + i]);
+    return { ops, exact };
+  };
+
+  // turn strings into small ints so comparing is cheap
+  const intern = (lists, keyOf) => { const ids = new Map(); return lists.map((l) => l.map((s) => { const k = keyOf(s); let id = ids.get(k); if (id === undefined) ids.set(k, (id = ids.size)); return id; })); };
+
+  const keyFn = () => {
+    const ws = $("#iws").checked, ic = $("#icase").checked;
+    return (s) => { if (ws) s = s.replace(/\s+/g, ""); if (ic) s = s.toLowerCase(); return s; };
+  };
+
+  // ---------- words within a changed pair of lines ----------
+  const TOK = /\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu;
+  const inline = (oldL, newL, keyOf) => {
+    const ta = oldL.match(TOK) || [], tb = newL.match(TOK) || [];
+    if (ta.length + tb.length > 3000) return null;
+    const [ka, kb] = intern([ta, tb], (t) => /^\s+$/.test(t) && $("#iws").checked ? " " : keyOf(t));
+    const { ops, exact } = diffKeys(ka, kb, 400);
+    if (!exact) return null;
+    let same = 0; for (const o of ops) if (o[0] === "=") same += ta[o[1]].length;
+    if (same < 0.35 * Math.max(oldL.length, newL.length)) return null;   // barely alike: just show the whole lines
+    const build = (toks, keep, side) => {
+      const seq = ops.filter((o) => o[0] === "=" || o[0] === keep)
+        .map((o) => ({ t: toks[o[0] === "=" ? (side === "a" ? o[1] : o[2]) : o[1]], hot: o[0] !== "=" }));
+      // spaces: one between two changed words joins them into one highlight; one at the edge of a change
+      // isn't shown as changed (unless the change is only whitespace)
+      const was = seq.map((s) => s.hot);
+      seq.forEach((s, i) => {
+        if (!/^\s+$/.test(s.t)) return;
+        const p = !!was[i - 1], q = !!was[i + 1];
+        s.hot = (p && q) || (s.hot && !p && !q);
+      });
+      let h = "";
+      for (let i = 0; i < seq.length;) {
+        let j = i, txt = "";
+        while (j < seq.length && seq[j].hot === seq[i].hot) txt += seq[j++].t;
+        h += seq[i].hot ? `<mark>${esc(txt)}</mark>` : esc(txt);
+        i = j;
+      }
+      return h;
+    };
+    return [build(ta, "-", "a"), build(tb, "+", "b")];
+  };
+
+  // ---------- build the rows ----------
+  let expanded = new Set(), lastKey = "";
+  const linesOf = (t) => t === "" ? [] : t.replace(/\r\n?/g, "\n").split("\n");
+
+  const compute = () => {
+    const la = linesOf(A.value), lb = linesOf(B.value), keyOf = keyFn();
+    const [ka, kb] = intern([la, lb], keyOf);
+    const maxD = Math.max(200, Math.min(3000, Math.floor(4e7 / (la.length + lb.length + 1))));   // keep it to a fraction of a second
+    const { ops, exact } = diffKeys(ka, kb, maxD);
+
+    // group into runs: equal lines, and change blocks (all the − and + between two equal lines)
+    const blocks = [];
+    for (const o of ops) {
+      if (o[0] === "=") { const last = blocks[blocks.length - 1]; if (last && last.t === "eq") last.rows.push(o); else blocks.push({ t: "eq", rows: [o] }); }
+      else { let last = blocks[blocks.length - 1]; if (!last || last.t !== "ch") blocks.push((last = { t: "ch", dels: [], ins: [] })); (o[0] === "-" ? last.dels : last.ins).push(o[1]); }
+    }
+    let add = 0, rem = 0;
+    for (const bl of blocks) if (bl.t === "ch") { add += bl.ins.length; rem += bl.dels.length; }
+    return { la, lb, blocks, add, rem, exact, keyOf, maxD };
+  };
+
+  const render = () => {
+    const key = A.value + "\u0000" + B.value + $("#iws").checked + $("#icase").checked;
+    if (key !== lastKey) { expanded = new Set(); lastKey = key; }
+    const res = $("#res"), note = $("#note");
+    $("#a-foot").textContent = A.value ? n(linesOf(A.value).length, "line") : "";
+    $("#b-foot").textContent = B.value ? n(linesOf(B.value).length, "line") : "";
+    note.hidden = true;
+    if (!A.value && !B.value) { res.innerHTML = '<p class="empty">Paste two texts to compare them.</p>'; $("#sum").textContent = ""; return; }
+
+    const t0 = performance.now();
+    const { la, lb, blocks, add, rem, exact, keyOf, maxD } = compute();
+    $("#sum").innerHTML = `<span class="add">+${add.toLocaleString()}</span> <span class="rem">−${rem.toLocaleString()}</span> ${add + rem === 1 ? "line" : "lines"}`;
+    if (!exact) { note.textContent = `These are very different (more than ${maxD.toLocaleString()} changed lines), so the differing middle is shown as removed then added rather than lined up exactly.`; note.hidden = false; }
+    if (!add && !rem) {
+      const differs = A.value !== B.value;
+      res.innerHTML = `<p class="empty same">No differences${differs ? " (apart from " + [$("#iws").checked && "whitespace", $("#icase").checked && "case"].filter(Boolean).join(" and ") + ")" : ""} ✓</p>`;
+      return;
+    }
+
+    const side = viewSeg.get() === "side", hide = $("#ctx").checked;
+    const w = String(Math.max(la.length, lb.length)).length;
+    // rows: ["eq", i, j] | ["del", i, html] | ["ins", j, html] | ["pair", i, htmlA, j, htmlB] | ["gap", id, count, rows]
+    const rows = [];
+    blocks.forEach((bl, bi) => {
+      if (bl.t === "eq") {
+        const r = bl.rows, first = bi === 0, last = bi === blocks.length - 1;
+        const head = first ? 0 : CONTEXT, tail = last ? 0 : CONTEXT;
+        if (hide && r.length > head + tail + 1 && !expanded.has(bi)) {
+          r.slice(0, head).forEach((o) => rows.push(["eq", o[1], o[2]]));
+          rows.push(["gap", bi, r.length - head - tail]);
+          r.slice(r.length - tail).forEach((o) => rows.push(["eq", o[1], o[2]]));
+        } else r.forEach((o) => rows.push(["eq", o[1], o[2]]));
+        return;
+      }
+      // pair the i-th removed line with the i-th added one, and pick out the words that changed
+      const k = Math.max(bl.dels.length, bl.ins.length), pairs = [];
+      for (let i = 0; i < k; i++) {
+        const di = bl.dels[i], ii = bl.ins[i];
+        let ha = di != null ? esc(la[di]) : null, hb = ii != null ? esc(lb[ii]) : null;
+        if (di != null && ii != null && i < 200) { const h = inline(la[di], lb[ii], keyOf); if (h) [ha, hb] = h; }
+        pairs.push([di, ha, ii, hb]);
+      }
+      if (side) pairs.forEach((p) => rows.push(["pair", ...p]));
+      else { pairs.forEach((p) => p[0] != null && rows.push(["del", p[0], p[1]])); pairs.forEach((p) => p[2] != null && rows.push(["ins", p[2], p[3]])); }
+    });
+
+    const no = (i) => i == null ? "" : i + 1;
+    const gapRow = (r, span) => `<tr class="gap"><td colspan="${span}"><button data-gap="${r[1]}">⋯ ${n(r[2], "unchanged line")}</button></td></tr>`;
+    let h;
+    if (side) {
+      h = `<table class="diff side"><colgroup><col style="width:${w + 2.2}ch"><col style="width:1.6em"><col><col style="width:${w + 2.2}ch"><col style="width:1.6em"><col></colgroup>`;
+      for (const r of rows) {
+        if (r[0] === "gap") { h += gapRow(r, 6); continue; }
+        if (r[0] === "eq") { h += `<tr><td class="no">${no(r[1])}</td><td class="sg"></td><td>${esc(la[r[1]])}</td><td class="no mid">${no(r[2])}</td><td class="sg"></td><td>${esc(lb[r[2]])}</td></tr>`; continue; }
+        const [, di, ha, ii, hb] = r;
+        h += "<tr>" + (di != null ? `<td class="no del">${no(di)}</td><td class="sg del">−</td><td class="del">${ha}</td>` : `<td class="no none"></td><td class="none"></td><td class="none"></td>`)
+          + (ii != null ? `<td class="no ins mid">${no(ii)}</td><td class="sg ins">+</td><td class="ins">${hb}</td>` : `<td class="no none mid"></td><td class="none"></td><td class="none"></td>`) + "</tr>";
+      }
+    } else {
+      h = `<table class="diff"><colgroup><col style="width:${w + 2}ch"><col style="width:${w + 2}ch"><col style="width:1.6em"><col></colgroup>`;
+      for (const r of rows) {
+        if (r[0] === "gap") h += gapRow(r, 4);
+        else if (r[0] === "eq") h += `<tr><td class="no">${no(r[1])}</td><td class="no">${no(r[2])}</td><td class="sg"></td><td>${esc(lb[r[2]])}</td></tr>`;
+        else if (r[0] === "del") h += `<tr class="del"><td class="no del">${no(r[1])}</td><td class="no del"></td><td class="sg del">−</td><td>${r[2]}</td></tr>`;
+        else h += `<tr class="ins"><td class="no ins"></td><td class="no ins">${no(r[1])}</td><td class="sg ins">+</td><td>${r[2]}</td></tr>`;
+      }
+    }
+    res.innerHTML = h + "</table>";
+    res.dataset.ms = Math.round(performance.now() - t0);
+  };
+
+  const viewSeg = seg($("#view"), render, "unified");
+  const later = debounce(render, 200);
+  A.addEventListener("input", later); B.addEventListener("input", later);
+  ["#ctx", "#iws", "#icase"].forEach((s) => $(s).addEventListener("change", render));
+  $("#res").addEventListener("click", (e) => { const b = e.target.closest("[data-gap]"); if (b) { expanded.add(+b.dataset.gap); render(); } });
+  $("#swap").addEventListener("click", () => { [A.value, B.value] = [B.value, A.value]; render(); });
+  $("#sample").addEventListener("click", () => {
+    A.value = "# Putt.\n\nA mini golf scorecard for your phone.\n\n## How to play\n\n1. Add the players.\n2. Pass the phone round after each hole.\n3. Tap in each score.\n4. The lowest total wins.\n\n## Notes\n\nIt works offline.\nNothing is stored on a server.\nNo ads, no sign-up.\nMade for a sunny afternoon.";
+    B.value = "# Putt.\n\nA mini golf scorecard for your phone and your mates.\n\n## How to play\n\n1. Add the players (up to eight).\n2. Pass the phone round after each hole.\n3. Tap in each score.\n4. Lowest total wins; ties share the podium.\n\n## Notes\n\nIt works offline.\nNothing is stored anywhere.\nNo ads, no sign-up.\nMade for a sunny afternoon.";
+    render();
+  });
+  render();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#07080f">
+<title>Lorem. — placeholder text</title>
+<meta name="description" content="Make lorem ipsum placeholder text: paragraphs, sentences, words or list items, as plain text, HTML or Markdown. Runs in your browser; nothing is sent anywhere.">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<link rel="stylesheet" href="kit.css">
+<style>
+  .panes.one textarea.code { height: clamp(240px, calc(100svh - 360px), 640px); }
+  .bar .field input[type="number"] { width: 5.5em; }
+  @media (max-width: 420px) { #unit button { padding: 7px 8px; font-size: 0.85rem; } }   /* keep the four units on one row */
+</style>
+</head>
+<body style="--c: var(--pink)">
+<div class="wrap">
+  <div class="top"><a class="back" href="../work.html">&larr; Work.</a><span class="priv">Runs in your browser</span></div>
+  <h1>Lorem<span>.</span></h1>
+  <p class="sub">Placeholder text for mock-ups and layouts: paragraphs, sentences, words or list items, as plain text, HTML or Markdown.</p>
+
+  <div class="bar">
+    <label class="field">How many <input type="number" id="amount" min="1" max="100" value="3" inputmode="numeric"></label>
+    <div class="seg" id="unit" role="group" aria-label="Of what">
+      <button data-v="p">Paragraphs</button>
+      <button data-v="s">Sentences</button>
+      <button data-v="w">Words</button>
+      <button data-v="li">List items</button>
+    </div>
+  </div>
+  <div class="bar">
+    <div class="seg" id="fmt" role="group" aria-label="Output as">
+      <button data-v="plain">Plain</button>
+      <button data-v="html">HTML</button>
+      <button data-v="md">Markdown</button>
+    </div>
+    <label class="opt"><input type="checkbox" id="classic" checked> Start with ‘Lorem ipsum dolor sit amet…’</label>
+  </div>
+
+  <div class="panes one" style="margin-top:16px">
+    <section class="pane">
+      <div class="pane-head"><span class="name" id="out-name">Placeholder text</span>
+        <button class="btn small" id="again" title="Make a different batch">&#8635; New</button>
+        <button class="btn small" id="save" data-download="#out" data-name="lorem.txt">Save</button>
+        <button class="btn small go" data-copy="#out">Copy</button>
+      </div>
+      <textarea class="code wrapit" id="out" readonly spellcheck="false"></textarea>
+      <div class="pane-foot" id="foot"></div>
+    </section>
+  </div>
+  <p class="note" id="note" hidden></p>
+  <p class="foot">Made right here on the page, nothing fetched.</p>
+</div>
+<script src="kit.js"></script>
+<script>
+(() => {
+  const { $, seg, n } = Kit;
+  const out = $("#out");
+
+  const WORDS = ("a ac accumsan ad adipiscing aenean aliquam aliquet amet ante aptent arcu at auctor augue bibendum blandit class commodo " +
+    "condimentum congue consectetur consequat conubia convallis cras cubilia curabitur curae cursus dapibus diam dictum dictumst dignissim " +
+    "dis dolor donec dui duis efficitur egestas eget eleifend elementum elit enim erat eros est et etiam eu euismod ex facilisi facilisis " +
+    "fames faucibus felis fermentum feugiat finibus fringilla fusce gravida habitant habitasse hac hendrerit himenaeos iaculis id imperdiet " +
+    "in inceptos integer interdum ipsum justo lacinia lacus laoreet lectus leo libero ligula litora lobortis lorem luctus maecenas magna " +
+    "magnis malesuada massa mattis mauris maximus metus mi molestie mollis montes morbi mus nam nascetur natoque nec neque netus nibh nisi " +
+    "nisl non nostra nulla nullam nunc odio orci ornare parturient pellentesque penatibus per pharetra phasellus placerat platea porta " +
+    "porttitor posuere potenti praesent pretium primis proin pulvinar purus quam quis quisque rhoncus ridiculus risus rutrum sagittis sapien " +
+    "scelerisque sed sem semper senectus sit sociosqu sodales sollicitudin suscipit suspendisse taciti tellus tempor tempus tincidunt " +
+    "torquent tortor tristique turpis ullamcorper ultrices ultricies urna ut varius vehicula vel velit venenatis vestibulum vitae vivamus " +
+    "viverra volutpat vulputate").split(" ");
+  const CLASSIC = "Lorem ipsum dolor sit amet, consectetur adipiscing elit.";
+  const CLASSIC_WORDS = CLASSIC.toLowerCase().replace(/[,.]/g, "").split(" ");
+
+  // per unit: a sensible default and a cap
+  const UNITS = { p: { def: 3, max: 100, name: "paragraph" }, s: { def: 5, max: 500, name: "sentence" }, w: { def: 50, max: 5000, name: "word" }, li: { def: 5, max: 200, name: "list item" } };
+
+  // A seeded generator: the same seed gives the same text, so switching Plain/HTML or nudging the
+  // amount keeps what you had; "New" picks a fresh seed.
+  let seed = (Math.random() * 2 ** 32) >>> 0;
+  const rng = (a) => () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+
+  const make = (unit, count, classic) => {
+    const r = rng(seed), int = (lo, hi) => lo + Math.floor(r() * (hi - lo + 1));
+    let last = "";
+    const word = () => { let w; do w = WORDS[Math.floor(r() * WORDS.length)]; while (w === last); return (last = w); };
+    const cap = (s) => s[0].toUpperCase() + s.slice(1);
+    // a sentence of lo–hi words, with the odd comma somewhere in the middle
+    const sentence = (lo = 6, hi = 16, stop = ".") => {
+      const len = int(lo, hi), ws = [];
+      for (let i = 0; i < len; i++) ws.push(word());
+      if (len > 7 && r() < 0.5) ws[int(2, len - 4)] += ",";
+      if (len > 12 && r() < 0.3) ws[len - 3] += ",";
+      return cap(ws.join(" ").replace(/,(?=[^ ]*,)/g, "")) + stop;
+    };
+    if (unit === "w") {
+      const ws = [];
+      for (let i = 0; i < count; i++) ws.push(classic && i < CLASSIC_WORDS.length ? CLASSIC_WORDS[i] : word());
+      return [cap(ws.join(" "))];
+    }
+    if (unit === "s") {
+      const ss = [];
+      for (let i = 0; i < count; i++) ss.push(classic && i === 0 ? CLASSIC : sentence());
+      return [ss.join(" ")];
+    }
+    if (unit === "li") {
+      const items = [];
+      for (let i = 0; i < count; i++) items.push(classic && i === 0 ? "Lorem ipsum dolor sit amet" : sentence(2, 7, ""));
+      return items;
+    }
+    const ps = [];
+    for (let p = 0; p < count; p++) {
+      const k = int(3, 7), ss = [];
+      for (let i = 0; i < k; i++) ss.push(classic && p === 0 && i === 0 ? CLASSIC : sentence());
+      ps.push(ss.join(" "));
+    }
+    return ps;
+  };
+
+  const run = () => {
+    const unit = unitSeg.get(), fmt = fmtSeg.get(), u = UNITS[unit];
+    const amt = $("#amount");
+    amt.max = u.max;
+    let count = Math.floor(+amt.value);
+    const note = $("#note");
+    note.hidden = true;
+    if (!(count >= 1)) { out.value = ""; $("#foot").textContent = ""; return; }
+    if (count > u.max) { count = u.max; note.textContent = `That's a lot — capped at ${n(u.max, u.name)}.`; note.hidden = false; }
+
+    const parts = make(unit, count, $("#classic").checked);
+    let text;
+    if (unit === "li") {
+      text = fmt === "html" ? "<ul>\n" + parts.map((p) => `  <li>${p}</li>`).join("\n") + "\n</ul>"
+        : fmt === "md" ? parts.map((p) => "- " + p).join("\n") : parts.join("\n");
+    } else if (fmt === "html") {
+      text = parts.map((p) => `<p>${p}</p>`).join("\n");
+    } else {
+      text = parts.join("\n\n");
+    }
+    out.value = text;
+    const words = parts.join(" ").split(/\s+/).filter(Boolean).length;
+    $("#foot").textContent = `${n(words, "word")} · ${n(text.length, "character")}`;
+    const ext = fmt === "html" ? ".html" : fmt === "md" ? ".md" : ".txt";
+    $("#save").dataset.name = "lorem" + ext;
+    $("#save").dataset.type = fmt === "html" ? "text/html" : fmt === "md" ? "text/markdown" : "text/plain";
+    $("#out-name").textContent = fmt === "html" ? "HTML" : fmt === "md" ? "Markdown" : "Placeholder text";
+  };
+
+  const unitSeg = seg($("#unit"), (v) => { $("#amount").value = UNITS[v].def; run(); }, "p");
+  const fmtSeg = seg($("#fmt"), run, "plain");
+  $("#amount").addEventListener("input", run);
+  $("#classic").addEventListener("change", run);
+  $("#again").addEventListener("click", () => { seed = (Math.random() * 2 ** 32) >>> 0; run(); });
+  run();
+})();
+</script>
+</body>
+</html>

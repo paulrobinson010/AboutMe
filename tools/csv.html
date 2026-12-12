@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#07080f">
+<title>CSV. — CSV to JSON and back</title>
+<meta name="description" content="Turn CSV into JSON and JSON into CSV, with proper quoting, any delimiter and a table preview. Runs in your browser; nothing is sent anywhere.">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<link rel="stylesheet" href="kit.css">
+<style>
+  .preview { margin-top: 14px; }
+  .tbl { overflow: auto; max-height: 460px; overscroll-behavior-x: contain; }
+  .tbl table { border-collapse: separate; border-spacing: 0; font-family: var(--mono); font-size: 13px; line-height: 1.4; min-width: 100%; }
+  .tbl th, .tbl td { padding: 6px 12px; border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); text-align: left; white-space: nowrap; max-width: 300px; overflow: hidden; text-overflow: ellipsis; vertical-align: top; }
+  .tbl th { position: sticky; top: 0; z-index: 1; background: #151826; color: var(--c); font-weight: 700; }
+  .tbl td.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .tbl td.empty { color: var(--faint); }
+  .tbl .rn { color: var(--faint); text-align: right; position: sticky; left: 0; background: var(--panel); }
+  .tbl th.rn { z-index: 2; background: #151826; }
+  .tbl tr:hover td { background: rgba(255, 255, 255, 0.03); }
+  .warn { color: var(--gold); }
+</style>
+</head>
+<body style="--c: var(--violet)">
+<div class="wrap">
+  <div class="top"><a class="back" href="../work.html">&larr; Work.</a><span class="priv">Runs in your browser</span></div>
+  <h1>CSV<span>.</span></h1>
+  <p class="sub">CSV &harr; JSON. Quoted fields, line breaks inside quotes and any delimiter are handled properly, and you get a table to check it by eye.</p>
+
+  <div class="bar">
+    <div class="seg" id="mode" role="group" aria-label="Which way">
+      <button data-v="c2j">CSV &rarr; JSON</button>
+      <button data-v="j2c">JSON &rarr; CSV</button>
+    </div>
+    <label class="field">Delimiter
+      <select id="delim"><option value="auto">Auto-detect</option><option value=",">Comma ,</option><option value=";">Semicolon ;</option><option value="tab">Tab</option><option value="|">Pipe |</option></select>
+    </label>
+    <label class="opt"><input type="checkbox" id="head" checked> First row is headers</label>
+    <label class="opt" id="typed-f"><input type="checkbox" id="typed"> Numbers &amp; booleans</label>
+    <label class="opt" id="trim-f"><input type="checkbox" id="trim"> Trim spaces</label>
+  </div>
+
+  <div class="panes two">
+    <section class="pane">
+      <div class="pane-head"><span class="name" id="in-name">CSV</span>
+        <button class="btn small" id="sample">Sample</button>
+        <button class="btn small" data-paste="#in">Paste</button>
+        <button class="btn small" data-clear="#in">Clear</button>
+      </div>
+      <textarea class="code" id="in" spellcheck="false" autocomplete="off"></textarea>
+      <div class="pane-foot" id="in-foot"></div>
+    </section>
+    <section class="pane">
+      <div class="pane-head"><span class="name" id="out-name">JSON</span>
+        <button class="btn small" id="swap" title="Use the output as the input">&#8644; Use as input</button>
+        <button class="btn small" id="save">Save</button>
+        <button class="btn small go" data-copy="#out">Copy</button>
+      </div>
+      <textarea class="code" id="out" readonly spellcheck="false" placeholder="The result shows here as you type"></textarea>
+      <div class="pane-foot" id="out-foot"></div>
+    </section>
+  </div>
+  <div class="err" id="err" hidden></div>
+
+  <section class="pane preview" id="preview" hidden>
+    <div class="pane-head"><span class="name" id="pv-name">Table</span></div>
+    <div class="tbl" id="tbl"></div>
+  </section>
+  <p class="foot">Nothing you paste leaves this page.</p>
+</div>
+<script src="kit.js"></script>
+<script>
+(() => {
+  const { $, seg, bytes, fmtBytes, debounce, download, toast, esc, n } = Kit;
+  const inp = $("#in"), out = $("#out"), err = $("#err");
+  const DELIMS = { ",": "comma", ";": "semicolon", "\t": "tab", "|": "pipe" };
+  class Oops extends Error {}
+  let detected = ",";   // the last delimiter auto-detect picked
+
+  /* ---------- reading CSV (RFC 4180, and forgiving where it can be) ----------
+     Quotes only open a field at its very start; "" inside quotes is one quote; line breaks inside quotes stay in the field.
+     CRLF, LF and lone CR all end a row. With `partial`, an unclosed quote just stops (for sniffing a delimiter). */
+  const parseCsv = (text, d, { trim = false, partial = false, limit = Infinity } = {}) => {
+    const rows = [];
+    let row = [], f = "", quoted = false, inQ = false, line = 1, qLine = 0, i = 0;
+    const end = () => { row.push(trim ? f.trim() : f); f = ""; quoted = false; };
+    const endRow = () => { const q = quoted; end(); if (q || row.length > 1 || row[0] !== "") rows.push(row); row = []; };   // blank lines are skipped
+    while (i < text.length && rows.length < limit) {
+      const c = text[i];
+      if (inQ) {
+        if (c === '"') { if (text[i + 1] === '"') { f += '"'; i += 2; continue; } inQ = false; i++; continue; }
+        if (c === "\n" || (c === "\r" && text[i + 1] !== "\n")) line++;
+        f += c; i++; continue;
+      }
+      if (c === '"' && !quoted && (f === "" || (trim && !f.trim()))) { inQ = quoted = true; qLine = line; f = ""; i++; continue; }
+      if (c === d) { end(); i++; continue; }
+      if (c === "\n" || c === "\r") { endRow(); i += c === "\r" && text[i + 1] === "\n" ? 2 : 1; line++; continue; }
+      f += c; i++;   // includes stray text after a closing quote, kept rather than lost
+    }
+    if (inQ && !partial) throw new Oops(`A quote opened on line ${qLine} is never closed. Inside quotes, a quote is written as "".`);
+    if (rows.length < limit && (f !== "" || quoted || row.length)) endRow();
+    return rows;
+  };
+
+  // pick the delimiter that splits the first rows into the same number (> 1) of fields; ties go to the comma
+  const sniff = (text) => {
+    let best = ",", bestScore = -1;
+    for (const d of Object.keys(DELIMS)) {
+      const rows = parseCsv(text.slice(0, 50000), d, { partial: true, limit: 30 });
+      if (!rows.length || rows[0].length < 2) continue;
+      const same = rows.filter((r) => r.length === rows[0].length).length / rows.length;
+      const score = same * 1000 + Math.min(rows[0].length, 999);
+      if (score > bestScore) { best = d; bestScore = score; }
+    }
+    return best;
+  };
+
+  // "12" → 12, "true" → true; leading zeros ("007", phone numbers) and too-big integers stay text
+  const typedValue = (s) => {
+    if (/^(true|false)$/i.test(s)) return s.toLowerCase() === "true";
+    if (/^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/.test(s)) { const v = +s; if (/[.eE]/.test(s) ? Number.isFinite(v) : Number.isSafeInteger(v)) return v; }
+    return s;
+  };
+  const isNum = (s) => /^-?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(s.trim());
+
+  /* ---------- writing CSV ---------- */
+  const cell = (v, d) => {
+    const s = v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
+    return s.includes(d) || /["\r\n]/.test(s) || /^\s|\s$/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;   // quote only when needed
+  };
+  const toCsv = (v, d, withHead) => {
+    const note = [];
+    // {"data": [...]} — use the one array inside
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      const arrs = Object.keys(v).filter((k) => Array.isArray(v[k]));
+      if (Object.keys(v).length === 1 && arrs.length === 1) { note.push(`used the "${arrs[0]}" array`); v = v[arrs[0]]; }
+      else { v = [v]; note.push("one object, so one row"); }
+    }
+    if (!Array.isArray(v)) throw new Oops("Give it an array: of objects (one per row, keys become the header) or of arrays (one per row).");
+    const isObj = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
+    let rows, header = null;
+    if (v.every(Array.isArray)) rows = v;
+    else if (v.every(isObj)) {
+      const keys = []; const seen = new Set();
+      for (const o of v) for (const k of Object.keys(o)) if (!seen.has(k)) { seen.add(k); keys.push(k); }   // union, first-seen order
+      header = keys; rows = v.map((o) => keys.map((k) => o[k]));
+    } else if (v.every((x) => !x || typeof x !== "object")) { header = ["value"]; rows = v.map((x) => [x]); }
+    else {
+      const at = v.findIndex((x, i) => i && (Array.isArray(x) !== Array.isArray(v[0]) || isObj(x) !== isObj(v[0])));
+      throw new Oops(`The array mixes kinds of rows: item 0 is ${kind(v[0])} but item ${at} is ${kind(v[at])}. Use all objects or all arrays.`);
+    }
+    const all = header && withHead ? [header, ...rows] : rows;
+    const cols = Math.max(0, ...all.map((r) => r.length));
+    return { csv: all.map((r) => r.map((x) => cell(x, d)).join(d)).join("\n"), rows: rows.length, cols, note };
+  };
+  const kind = (x) => Array.isArray(x) ? "an array" : x === null ? "null" : typeof x === "object" ? "an object" : "a " + typeof x;
+
+  /* ---------- the table preview ---------- */
+  const table = (header, rows, total) => {
+    const cols = Math.max(header ? header.length : 0, ...rows.map((r) => r.length));
+    const td = (s) => s === "" || s == null ? '<td class="empty">·</td>' : `<td${isNum(s) ? ' class="n"' : ""} title="${esc(s)}">${esc(s)}</td>`;
+    let h = "<table><thead><tr><th class=\"rn\">#</th>";
+    for (let j = 0; j < cols; j++) h += `<th title="${esc(header ? header[j] ?? "" : "")}">${esc(header ? header[j] ?? "" : "Column " + (j + 1))}</th>`;
+    h += "</tr></thead><tbody>";
+    rows.slice(0, 50).forEach((r, i) => { h += `<tr><td class="rn">${i + 1}</td>`; for (let j = 0; j < cols; j++) h += td(r[j]); h += "</tr>"; });
+    $("#tbl").innerHTML = h + "</tbody></table>";
+    $("#pv-name").textContent = total > 50 ? `Table · first 50 of ${n(total, "row")}` : `Table · ${n(total, "row")}`;
+    $("#preview").hidden = false;
+  };
+
+  /* ---------- the page ---------- */
+  const SAMPLE_CSV = `name,club,score,paid,notes
+Ava Jones,Putt.,42,true,"Likes ""the windmill"" hole"
+Sam Lee,"Holes, Inc.",38,false,
+Ngozi Okafor,Putt.,51,true,"Two lines:
+first, then second"
+Tom Brady,,7,FALSE,"  spaces either side  "
+Priya Shah,Putt.,0042,true,leading zeros stay text`;
+  const SAMPLE_JSON = `[
+  { "id": 1, "name": "Ava Jones", "tags": ["fast", "left-handed"], "paid": true },
+  { "id": 2, "name": "Sam \\"Sammy\\" Lee", "club": { "name": "Holes, Inc.", "city": "Leeds" }, "paid": false },
+  { "id": 3, "name": "Ngozi Okafor", "note": "Two lines:\\nfirst, then second", "paid": null }
+]`;
+  const NAMES = { c2j: ["CSV", "JSON"], j2c: ["JSON", "CSV"] };
+  const PH = { c2j: "Paste CSV here, e.g.\nname,score\nAva,42", j2c: 'Paste JSON here, e.g. [{"name": "Ava", "score": 42}]' };
+  const delimOf = () => ({ tab: "\t", auto: "," }[$("#delim").value] ?? $("#delim").value);
+  const foot = (el, parts) => { el.innerHTML = ""; parts.filter(Boolean).forEach(([t, cls]) => { const s = document.createElement("span"); s.textContent = t; if (cls) s.className = cls; el.append(s); }); };
+  const sizeOf = (t) => `${n(t.split("\n").length, "line")} · ${fmtBytes(bytes(t))}`;
+
+  const run = () => {
+    const text = inp.value.replace(/^﻿/, ""), mode = modeSeg.get(), withHead = $("#head").checked;
+    err.hidden = true; $("#preview").hidden = true;
+    [$("#in-name").textContent, $("#out-name").textContent] = NAMES[mode];
+    inp.placeholder = PH[mode];
+    $("#typed-f").hidden = $("#trim-f").hidden = mode !== "c2j";
+    $("#in-foot").textContent = text ? sizeOf(text) : "";
+    if (!text.trim()) { out.value = ""; $("#out-foot").textContent = ""; return; }
+    try {
+      if (mode === "c2j") {
+        const d = $("#delim").value === "auto" ? (detected = sniff(text)) : delimOf();
+        const rows = parseCsv(text, d, { trim: $("#trim").checked });
+        const cols = Math.max(0, ...rows.map((r) => r.length));
+        const val = $("#typed").checked ? typedValue : (s) => s;
+        let data, header = null, body = rows, ragged = 0;
+        if (withHead && rows.length) {
+          // header names: blanks get a name, repeats get _2, _3…
+          const used = new Map();
+          header = Array.from({ length: cols }, (_, j) => {
+            let h = rows[0][j] ?? ""; if (!h) h = "column " + (j + 1);
+            const k = used.get(h) || 0; used.set(h, k + 1);
+            return k ? `${h}_${k + 1}` : h;
+          });
+          body = rows.slice(1);
+          ragged = body.filter((r) => r.length !== rows[0].length).length;
+          data = body.map((r) => Object.fromEntries(header.map((h, j) => [h, val(r[j] ?? "")])));
+        } else {
+          ragged = rows.filter((r) => r.length !== cols).length;
+          data = rows.map((r) => r.map(val));
+        }
+        out.value = JSON.stringify(data, null, 2);
+        foot($("#in-foot"), [[`${n(rows.length, "row")} · ${n(cols, "column")}`], [DELIMS[d] + ($("#delim").value === "auto" ? " (detected)" : "")], [fmtBytes(bytes(text))]]);
+        foot($("#out-foot"), [[withHead ? n(data.length, "record") : n(data.length, "row"), "ok"], ragged && [`${n(ragged, "row")} with a different number of fields`, "warn"], [sizeOf(out.value)]]);
+        if (rows.length) table(header, body, body.length);
+      } else {
+        let v;
+        try { v = JSON.parse(text); }
+        catch (e) { throw new Oops("Not valid JSON: " + e.message.replace(/, ".*" is not valid JSON$/s, "").replace(/^JSON\.parse: /, "")); }
+        const r = toCsv(v, delimOf(), withHead);
+        out.value = r.csv;
+        foot($("#out-foot"), [[`${n(r.rows, "row")} · ${n(r.cols, "column")}`, "ok"], ...r.note.map((t) => [t]), [sizeOf(r.csv)]]);
+      }
+    } catch (e) {
+      if (!(e instanceof Oops)) throw e;
+      out.value = ""; $("#out-foot").textContent = "";
+      err.textContent = e.message; err.hidden = false;
+    }
+  };
+
+  // "Auto-detect" only makes sense when reading CSV; writing defaults to a comma
+  let wasAuto = false;
+  const modeSeg = seg($("#mode"), () => {
+    const auto = $("#delim option[value=auto]"), j2c = modeSeg.get() === "j2c";
+    auto.hidden = auto.disabled = j2c;
+    if (j2c && $("#delim").value === "auto") { $("#delim").value = detected === "\t" ? "tab" : detected; wasAuto = true; }
+    else if (!j2c && wasAuto) { $("#delim").value = "auto"; wasAuto = false; }
+    run();
+  }, "c2j");
+  inp.addEventListener("input", debounce(run, 150));
+  ["#delim", "#head", "#typed", "#trim"].forEach((s) => $(s).addEventListener("change", () => { if (s === "#delim") wasAuto = false; run(); }));
+  $("#swap").addEventListener("click", () => {
+    if (!out.value) return;
+    inp.value = out.value;
+    modeSeg.set(modeSeg.get() === "c2j" ? "j2c" : "c2j");
+    inp.focus();
+  });
+  $("#sample").addEventListener("click", () => { inp.value = modeSeg.get() === "j2c" ? SAMPLE_JSON : SAMPLE_CSV; run(); });
+  $("#save").addEventListener("click", () => {
+    if (!out.value) return toast("Nothing to save");
+    const json = modeSeg.get() === "c2j", tsv = !json && delimOf() === "\t";
+    download(json ? "data.json" : tsv ? "data.tsv" : "data.csv", out.value, json ? "application/json" : tsv ? "text/tab-separated-values" : "text/csv");
+  });
+  run();
+})();
+</script>
+</body>
+</html>

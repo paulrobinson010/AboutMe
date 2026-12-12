@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#07080f">
+<title>JWT. — decode and verify JSON Web Tokens</title>
+<meta name="description" content="Decode a JSON Web Token, read its claims and expiry, and verify its signature with a secret or public key. Runs in your browser; nothing is sent anywhere.">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<link rel="stylesheet" href="kit.css">
+<style>
+  /* the three parts: header pink, payload violet, signature cyan */
+  .ph { color: var(--pink); } .pp { color: var(--violet); } .ps { color: var(--cyan); } .pd { color: var(--faint); }
+  .panes.two textarea.code#in { height: 150px; min-height: 110px; }
+  .tok { flex: 1; padding: 12px 14px; border-top: 1px solid var(--line); font-family: var(--mono); font-size: 13px; line-height: 1.55; word-break: break-all; max-height: 260px; overflow: auto; }
+  .tok:empty { display: none; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; }
+  .stack { display: grid; gap: 14px; align-content: start; min-width: 0; }
+  .panes.two .stack .out, .stack .out { height: auto; min-height: 90px; max-height: 420px; white-space: pre-wrap; word-break: break-word; }
+  .out .k { color: var(--violet); } .out .s { color: var(--turf); } .out .n { color: var(--gold); } .out .b { color: var(--pink); }
+  #hdr .k { color: var(--pink); }
+
+  .sec { margin-top: 34px; color: var(--muted); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+  .status { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+  .badge { display: inline-block; padding: 3px 10px; border-radius: 100px; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.04em; white-space: nowrap; color: #05070d; }
+  .badge.good { background: var(--turf); } .badge.bad { background: var(--red); } .badge.meh { background: var(--gold); } .badge.dim { background: var(--line-2); color: var(--ink); }
+  .kv .row > span b { display: block; color: var(--ink); font-family: var(--mono); font-size: 14px; letter-spacing: 0; }
+  .kv .row > code small { display: block; color: var(--muted); font-family: "Space Grotesk", sans-serif; font-size: 0.82rem; }
+  .kv .row.custom > span b { color: var(--muted); }
+
+  .vbox { padding: 14px; display: grid; gap: 12px; }
+  .vbox .field { display: flex; flex-wrap: wrap; max-width: 640px; }
+  .vbox .field input { flex: 1 1 220px; font-family: var(--mono); }
+  .vbox textarea.code { min-height: 140px; height: 160px; border: 1px solid var(--line-2); border-radius: 10px; }
+  .vres { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); font-weight: 700; }
+  .vres.good { border-color: color-mix(in srgb, var(--turf) 60%, transparent); background: color-mix(in srgb, var(--turf) 9%, transparent); color: var(--turf); }
+  .vres.bad { border-color: rgba(255, 90, 106, 0.6); background: rgba(255, 90, 106, 0.09); color: #ff8f9b; }
+  .vres.idle { color: var(--muted); font-weight: 500; }
+  .warn { padding: 10px 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--gold) 55%, transparent); background: color-mix(in srgb, var(--gold) 8%, transparent); color: var(--gold); }
+  .vbox code, .note code { font-family: var(--mono); font-size: 0.9em; }
+</style>
+</head>
+<body style="--c: var(--pink)">
+<div class="wrap">
+  <div class="top"><a class="back" href="../work.html">&larr; Work.</a><span class="priv">Runs in your browser</span></div>
+  <h1>JWT<span>.</span></h1>
+  <p class="sub">Decode a JSON Web Token: see its header and payload, when it expires, and check the signature with the secret or public key.</p>
+
+  <div class="panes two">
+    <section class="pane">
+      <div class="pane-head"><span class="name">Token</span>
+        <button class="btn small" id="sample">Sample</button>
+        <button class="btn small" data-paste="#in">Paste</button>
+        <button class="btn small" data-clear="#in">Clear</button>
+      </div>
+      <textarea class="code wrapit" id="in" spellcheck="false" autocomplete="off" placeholder="Paste a token: eyJhbGciOi… (a “Bearer ” in front is fine)"></textarea>
+      <div class="tok" id="tok" aria-label="The token, colour-coded by part"></div>
+      <div class="pane-foot" id="in-foot"><span class="legend"><span class="ph">■ header</span><span class="pp">■ payload</span><span class="ps">■ signature</span></span></div>
+    </section>
+    <div class="stack">
+      <section class="pane">
+        <div class="pane-head"><span class="name ph">Header</span><button class="btn small" data-copy="#hdr">Copy</button></div>
+        <pre class="out" id="hdr" data-empty="The header shows here"></pre>
+      </section>
+      <section class="pane">
+        <div class="pane-head"><span class="name pp">Payload</span><button class="btn small" data-copy="#pay">Copy</button></div>
+        <pre class="out" id="pay" data-empty="The payload (the claims) shows here"></pre>
+      </section>
+    </div>
+  </div>
+  <div class="err" id="err" hidden></div>
+
+  <div id="claims-sec" hidden>
+    <h2 class="sec">Claims</h2>
+    <div class="status" id="status"></div>
+    <div class="kv" id="claims"></div>
+  </div>
+
+  <div id="verify-sec" hidden>
+    <h2 class="sec">Verify the signature</h2>
+    <section class="pane" style="margin-top:10px">
+      <div class="vbox">
+        <div id="valg"></div>
+        <div class="warn" id="vnone" hidden><b>alg: none</b> — this token isn't signed at all. Anyone can write one, so never trust it. A server should reject it outright.</div>
+        <div id="vhs" hidden>
+          <label class="field">Secret <input id="secret" autocomplete="off" spellcheck="false" placeholder="The shared secret"></label>
+          <label class="opt" style="margin-top:8px"><input type="checkbox" id="secb64"> Secret is Base64</label>
+        </div>
+        <div id="vpk" hidden>
+          <textarea class="code wrapit" id="pubkey" spellcheck="false" autocomplete="off" placeholder="-----BEGIN PUBLIC KEY-----&#10;…&#10;-----END PUBLIC KEY-----&#10;&#10;or a JWK / JWKS: {&quot;kty&quot;:&quot;RSA&quot;,&quot;n&quot;:&quot;…&quot;,&quot;e&quot;:&quot;AQAB&quot;}"></textarea>
+          <p class="note">A PEM public key (SPKI), an RSA public key, an X.509 certificate, or a JWK. A JWKS works too: the key is picked by <code>kid</code>.</p>
+        </div>
+        <div class="vres idle" id="vres"></div>
+      </div>
+    </section>
+  </div>
+  <p class="note" id="sample-note" hidden>The sample is signed with the secret <code>your-256-bit-secret</code>, so it verifies. Change one letter of the secret to see it fail.</p>
+  <p class="foot">Nothing you paste leaves this page.</p>
+</div>
+<script src="kit.js"></script>
+<script>
+(() => {
+  const { $, esc, utf8, fromUtf8, debounce, n, fmtBytes } = Kit;
+  const inp = $("#in"), err = $("#err");
+  const fail = (msg) => { throw new Error(msg); };
+
+  /* ---------- Base64URL ---------- */
+  const b64u = (b) => { let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+  const unb64 = (s, what) => {
+    const t = s.replace(/=+$/, "");
+    const bad = /[^A-Za-z0-9_-]/.exec(t);
+    if (bad) fail(`The ${what} isn't valid Base64URL: “${bad[0]}” at character ${bad.index + 1} of that part${/[+/]/.test(bad[0]) ? " (+ and / belong to plain Base64; JWTs use - and _)" : ""}`);
+    if (t.length % 4 === 1) fail(`The ${what} isn't valid Base64URL: its length is one character off, so it looks cut short`);
+    const bin = atob(t.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (t.length % 4)) % 4));
+    return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  };
+  const unb64any = (s) => unb64(s.replace(/\s+/g, "").replace(/\+/g, "-").replace(/\//g, "_"), "key");
+
+  /* ---------- pretty JSON, coloured ---------- */
+  const hl = (s) => {
+    const RE = /("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+    let h = "", last = 0;
+    for (const m of s.matchAll(RE)) {
+      h += esc(s.slice(last, m.index));
+      const cls = m[1] ? (m[2] ? "k" : "s") : m[3] ? "b" : "n";
+      h += `<span class="${cls}">${esc(m[1] || m[0])}</span>${m[2] ? esc(m[2]) : ""}`;
+      last = m.index + m[0].length;
+    }
+    return h + esc(s.slice(last));
+  };
+
+  /* ---------- reading the token ---------- */
+  const clean = (raw) => raw.trim().replace(/^(authorization:\s*)?bearer\s+/i, "").replace(/^["'`]+|["'`]+$/g, "").replace(/\s+/g, "");
+  const parseJSON = (b, what) => {
+    let s;
+    try { s = fromUtf8(b); } catch (_) { fail(`The ${what} decodes, but not to UTF-8 text`); }
+    let v;
+    try { v = JSON.parse(s); } catch (e) { fail(`The ${what} decodes, but isn't JSON: ${e.message}\n${s.slice(0, 120)}`); }
+    if (!v || typeof v !== "object" || Array.isArray(v)) fail(`The ${what} is JSON, but should be an object { … }`);
+    return v;
+  };
+
+  const now = () => Date.now() / 1000;
+  const rtf = new Intl.RelativeTimeFormat("en-GB", { numeric: "auto" });
+  const rel = (sec) => {
+    const d = sec - now(), a = Math.abs(d);
+    if (a < 45) return d < 0 ? "just now" : "in a few seconds";
+    for (const [u, s] of [["year", 31536000], ["month", 2629800], ["week", 604800], ["day", 86400], ["hour", 3600], ["minute", 60]])
+      if (a >= s * 0.95 || u === "minute") return rtf.format(Math.round(d / s), u);
+  };
+  const when = (sec) => new Date(sec * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "long" });
+
+  const CLAIMS = {
+    iss: "Issuer: who made it", sub: "Subject: who it's about", aud: "Audience: who it's for",
+    exp: "Expires", nbf: "Not before", iat: "Issued at", jti: "Token ID: unique, to stop replays",
+  };
+  const badge = (cls, text) => `<span class="badge ${cls}">${esc(text)}</span>`;
+
+  const showClaims = (p) => {
+    const t = now(), rows = [];
+    const isNum = (k) => typeof p[k] === "number" && isFinite(p[k]);
+    for (const k of Object.keys(CLAIMS)) {
+      if (!(k in p)) continue;
+      const v = p[k];
+      let val = esc(typeof v === "string" ? v : JSON.stringify(v)), b = "";
+      if (["exp", "nbf", "iat"].includes(k)) {
+        if (!isNum(k)) b = badge("bad", "Not a number");
+        else {
+          val = `${esc(when(v))}<small>${esc(rel(v))} · ${v}</small>`;
+          if (k === "exp") b = t >= v ? badge("bad", "Expired") : badge("good", "Valid now");
+          if (k === "nbf") b = t < v ? badge("meh", "Not yet") : badge("good", "Active");
+          if (k === "iat" && v > t + 60) b = badge("meh", "In the future");
+        }
+      }
+      rows.push(`<div class="row"><span><b>${k}</b>${esc(CLAIMS[k])}</span><code>${val}</code><div>${b}</div></div>`);
+    }
+    for (const k of Object.keys(p)) {
+      if (k in CLAIMS) continue;
+      const v = p[k];
+      rows.push(`<div class="row custom"><span><b>${esc(k)}</b>Custom</span><code>${esc(typeof v === "string" ? v : JSON.stringify(v))}</code><div></div></div>`);
+    }
+    $("#claims").innerHTML = rows.join("");
+
+    // the headline: can you use it right now?
+    let s;
+    if (isNum("exp") && t >= p.exp) s = badge("bad", "Expired") + `<span>Expired ${esc(rel(p.exp))}.</span>`;
+    else if (isNum("nbf") && t < p.nbf) s = badge("meh", "Not yet valid") + `<span>Becomes valid ${esc(rel(p.nbf))}.</span>`;
+    else if (isNum("exp")) s = badge("good", "Valid now") + `<span>Expires ${esc(rel(p.exp))}.</span>`;
+    else s = badge("meh", "No expiry") + `<span>There's no <code>exp</code> claim, so it never expires by itself.</span>`;
+    $("#status").innerHTML = s + `<span class="note" style="margin:0">(Times only: the signature is checked below.)</span>`;
+    $("#claims-sec").hidden = false;
+  };
+
+  let tok = null;   // { header, payload, data, sig }
+
+  const paint = (t) => {
+    // colour each part; the dots stay dim
+    const parts = t.split(".");
+    const cls = ["ph", "pp", "ps"];
+    $("#tok").innerHTML = parts.map((p, i) => `<span class="${cls[i] || "pd"}">${esc(p)}</span>`).join('<span class="pd">.</span>');
+  };
+
+  const reset = () => {
+    tok = null; $("#hdr").innerHTML = ""; $("#pay").innerHTML = ""; $("#tok").innerHTML = "";
+    $("#claims-sec").hidden = true; $("#verify-sec").hidden = true;
+  };
+
+  const run = () => {
+    err.hidden = true; reset();
+    const t = clean(inp.value);
+    if (!t) return;
+    paint(t);
+    try {
+      const parts = t.split(".");
+      if (parts.length === 5) fail("That has 5 parts, so it's an encrypted token (JWE). It can't be read without the private key; this tool decodes signed tokens (JWS), which have 3.");
+      if (parts.length !== 3) fail(`A JWT has 3 parts separated by dots (header.payload.signature); this has ${n(parts.length, "part")}.`);
+      if (!parts[0]) fail("The header part is empty.");
+      const header = parseJSON(unb64(parts[0], "header"), "header");
+      $("#hdr").innerHTML = hl(JSON.stringify(header, null, 2));
+      if (!parts[1]) fail("The payload part is empty.");
+      const payload = parseJSON(unb64(parts[1], "payload"), "payload");
+      $("#pay").innerHTML = hl(JSON.stringify(payload, null, 2));
+      const sig = unb64(parts[2], "signature");
+      tok = { header, payload, sig, data: utf8(parts[0] + "." + parts[1]) };
+      showClaims(payload);
+      setupVerify();
+    } catch (e) {
+      err.textContent = "Not a valid JWT: " + e.message; err.hidden = false;
+    }
+  };
+
+  /* ---------- verifying ---------- */
+  const ALGS = {
+    HS256: { kind: "hmac", hash: "SHA-256" }, HS384: { kind: "hmac", hash: "SHA-384" }, HS512: { kind: "hmac", hash: "SHA-512" },
+    RS256: { kind: "rsa", name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, RS384: { kind: "rsa", name: "RSASSA-PKCS1-v1_5", hash: "SHA-384" }, RS512: { kind: "rsa", name: "RSASSA-PKCS1-v1_5", hash: "SHA-512" },
+    PS256: { kind: "rsa", name: "RSA-PSS", hash: "SHA-256", salt: 32 }, PS384: { kind: "rsa", name: "RSA-PSS", hash: "SHA-384", salt: 48 }, PS512: { kind: "rsa", name: "RSA-PSS", hash: "SHA-512", salt: 64 },
+    ES256: { kind: "ec", curve: "P-256", hash: "SHA-256", size: 64 }, ES384: { kind: "ec", curve: "P-384", hash: "SHA-384", size: 96 }, ES512: { kind: "ec", curve: "P-521", hash: "SHA-512", size: 132 },
+    EdDSA: { kind: "ed" }, Ed25519: { kind: "ed" },
+  };
+  const DESC = { hmac: "HMAC", rsa: "RSA", ec: "ECDSA", ed: "Ed25519" };
+
+  const setupVerify = () => {
+    const alg = String(tok.header.alg ?? ""), a = ALGS[alg];
+    $("#verify-sec").hidden = false;
+    $("#vnone").hidden = alg.toLowerCase() !== "none";
+    $("#vhs").hidden = !(a && a.kind === "hmac");
+    $("#vpk").hidden = !(a && a.kind !== "hmac");
+    $("#valg").innerHTML = a
+      ? `Algorithm <b>${esc(alg)}</b> <span class="note">· ${a.kind === "hmac" ? `HMAC with ${a.hash}: needs the shared secret` : a.kind === "rsa" ? `${a.name === "RSA-PSS" ? "RSA-PSS" : "RSA"} with ${a.hash}: needs the public key` : a.kind === "ec" ? `ECDSA on ${a.curve} with ${a.hash}: needs the public key` : "Ed25519: needs the public key"}</span>`
+      : alg.toLowerCase() === "none" ? `Algorithm <b>none</b>` : `Algorithm <b>${esc(alg || "(missing)")}</b> <span class="note">· not one this page can check</span>`;
+    verify();
+  };
+
+  // PEM → SPKI bytes. Handles PUBLIC KEY, RSA PUBLIC KEY (PKCS#1) and CERTIFICATE.
+  const tlv = (b, i) => {
+    let len = b[i + 1], hdr = 2;
+    if (len & 0x80) { const k = len & 0x7f; len = 0; for (let j = 0; j < k; j++) len = len * 256 + b[i + 2 + j]; hdr += k; }
+    if (i + hdr + len > b.length) fail("The key data is cut short");
+    return { tag: b[i], body: i + hdr, end: i + hdr + len };
+  };
+  const derLen = (x) => x < 128 ? [x] : x < 256 ? [0x81, x] : [0x82, x >> 8, x & 255];
+  const der = (tag, body) => [tag, ...derLen(body.length), ...body];
+  const spkiFromCert = (b) => {
+    const cert = tlv(b, 0), tbs = tlv(b, cert.body);
+    let i = tbs.body;
+    if (b[i] === 0xa0) i = tlv(b, i).end;                   // [0] version
+    for (let k = 0; k < 5; k++) i = tlv(b, i).end;          // serial, signature alg, issuer, validity, subject
+    const spki = tlv(b, i);
+    return b.slice(i, spki.end);
+  };
+  const fromPem = (text) => {
+    const m = /-----BEGIN ([A-Z0-9 ]+)-----([\s\S]*?)-----END \1-----/.exec(text);
+    if (!m) fail("That PEM block isn't complete: it needs both the BEGIN and END lines");
+    const label = m[1];
+    if (label.includes("PRIVATE")) fail("That's a private key. Only the public key is needed to verify, and a private key shouldn't be pasted into web pages.");
+    const body = m[2].split("\n").filter((l) => !l.includes(":")).join("");   // drop any Proc-Type: style headers
+    const b = unb64any(body);
+    if (label === "PUBLIC KEY") return b;
+    if (label === "CERTIFICATE") return spkiFromCert(b);
+    if (label === "RSA PUBLIC KEY") {   // wrap PKCS#1 in an SPKI: rsaEncryption OID + NULL, then a BIT STRING
+      const algId = [0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00];
+      return new Uint8Array(der(0x30, [...algId, ...der(0x03, [0, ...b])]));
+    }
+    fail(`A “${label}” block isn't something this page can use; paste a PUBLIC KEY or CERTIFICATE`);
+  };
+
+  const importParams = (a) => a.kind === "rsa" ? { name: a.name, hash: a.hash } : a.kind === "ec" ? { name: "ECDSA", namedCurve: a.curve } : { name: "Ed25519" };
+  const importPublic = async (text, a) => {
+    const t = text.trim();
+    if (t.startsWith("{")) {
+      let j; try { j = JSON.parse(t); } catch (e) { fail("That looks like JSON, but it doesn't parse: " + e.message); }
+      if (Array.isArray(j.keys)) {   // a JWKS: pick by kid, else the first that fits
+        const kid = tok.header.kid;
+        j = (kid != null && j.keys.find((k) => k.kid === kid)) || j.keys.find((k) => k.kty === { rsa: "RSA", ec: "EC", ed: "OKP" }[a.kind]);
+        if (!j) fail(`None of the keys in that set fit${tok.header.kid ? ` (looking for kid “${tok.header.kid}”)` : ""}`);
+      }
+      if (j.d) fail("That JWK includes the private part (d). Only the public key is needed; keep the private one out of web pages.");
+      // just the public fields: a stray "alg", "use" or "key_ops" can make importKey refuse it
+      const pub = j.kty === "RSA" ? { kty: "RSA", n: j.n, e: j.e } : j.kty === "EC" ? { kty: "EC", crv: j.crv, x: j.x, y: j.y } : j.kty === "OKP" ? { kty: "OKP", crv: j.crv, x: j.x } : null;
+      if (!pub) fail(`A JWK of type “${j.kty}” can't verify this`);
+      return crypto.subtle.importKey("jwk", pub, importParams(a), false, ["verify"]);
+    }
+    if (t.startsWith("-----")) return crypto.subtle.importKey("spki", fromPem(t), importParams(a), false, ["verify"]);
+    fail("Paste a PEM key (-----BEGIN PUBLIC KEY-----…) or a JWK ({\"kty\":…})");
+  };
+
+  let seq = 0;
+  const result = (cls, html) => { const r = $("#vres"); r.className = "vres " + cls; r.innerHTML = html; };
+  const verify = async () => {
+    if (!tok) return;
+    const my = ++seq, alg = String(tok.header.alg ?? ""), a = ALGS[alg];
+    if (!a) return result("idle", alg.toLowerCase() === "none" ? "Nothing to verify: there's no signature." : `This page can check HS256/384/512, RS256/384/512, PS256/384/512, ES256/384/512 and EdDSA.`);
+    if (!crypto.subtle) return result("bad", "This browser can't verify here: WebCrypto needs a secure (https) page.");
+    try {
+      let ok;
+      if (a.kind === "hmac") {
+        const s = $("#secret").value;
+        if (!s) return result("idle", "Enter the secret to check the signature.");
+        const key = $("#secb64").checked ? unb64any(s) : utf8(s);
+        if (!key.length) return result("idle", "Enter the secret to check the signature.");
+        const k = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: a.hash }, false, ["verify"]);
+        ok = await crypto.subtle.verify("HMAC", k, tok.sig, tok.data);
+      } else {
+        const p = $("#pubkey").value;
+        if (!p.trim()) return result("idle", "Paste the public key to check the signature.");
+        let k;
+        try { k = await importPublic(p, a); }
+        catch (e) {
+          if (e.name === "NotSupportedError" && a.kind === "ed") fail("This browser can't do Ed25519 in WebCrypto yet");
+          if (e.name === "DataError" || e.name === "NotSupportedError") fail(`That key doesn't fit ${alg}${a.curve ? ` (it needs a ${a.curve} key)` : ""}`);
+          throw e;
+        }
+        if (a.kind === "ec" && tok.sig.length !== a.size) fail(`An ${alg} signature is ${a.size} raw bytes (r‖s); this one is ${tok.sig.length}${tok.sig[0] === 0x30 ? ", and looks DER-encoded, which JWTs don't use" : ""}`);
+        const params = a.kind === "rsa" ? (a.salt ? { name: "RSA-PSS", saltLength: a.salt } : { name: a.name }) : a.kind === "ec" ? { name: "ECDSA", hash: a.hash } : { name: "Ed25519" };
+        ok = await crypto.subtle.verify(params, k, tok.sig, tok.data);
+      }
+      if (my !== seq) return;
+      ok ? result("good", "Signature verified ✓") : result("bad", `Signature does NOT match ✗ <span class="note" style="margin:0;font-weight:500">· wrong ${a.kind === "hmac" ? "secret" : "key"}, or the token was changed</span>`);
+    } catch (e) {
+      if (my !== seq) return;
+      result("bad", esc(e.message || String(e)));
+    }
+  };
+
+  inp.addEventListener("input", debounce(() => { $("#sample-note").hidden = true; run(); }, 120));
+  $("#secret").addEventListener("input", debounce(verify, 150));
+  $("#secb64").addEventListener("change", verify);
+  $("#pubkey").addEventListener("input", debounce(verify, 200));
+
+  // the sample is made fresh each time, so its times read sensibly: issued a few minutes ago, expires in 3 hours
+  $("#sample").addEventListener("click", async () => {
+    const secret = "your-256-bit-secret", t = Math.floor(now());
+    const header = { alg: "HS256", typ: "JWT" };
+    const payload = { iss: "https://auth.example.com", sub: "user_8213", aud: "putt-app", name: "Ava Putt", scope: "scores:read scores:write", iat: t - 300, nbf: t - 300, exp: t + 3 * 3600, jti: crypto.randomUUID ? crypto.randomUUID() : "c8b1f6e2-5d1a-4c1e-9b7a-3f2d1e0a9c84" };
+    const data = b64u(utf8(JSON.stringify(header))) + "." + b64u(utf8(JSON.stringify(payload)));
+    const k = await crypto.subtle.importKey("raw", utf8(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const sig = new Uint8Array(await crypto.subtle.sign("HMAC", k, utf8(data)));
+    inp.value = data + "." + b64u(sig);
+    $("#secret").value = secret; $("#secb64").checked = false;
+    run(); $("#sample-note").hidden = false;
+  });
+  run();
+})();
+</script>
+</body>
+</html>

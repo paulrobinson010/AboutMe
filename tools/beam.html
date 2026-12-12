@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#07080f">
+<title>Beam. — phone to PC</title>
+<meta name="description" content="Send screenshots, photos and files between your phone and your computer: scan a code and they beam across, encrypted. Nothing is kept anywhere.">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<link rel="stylesheet" href="kit.css">
+<style>
+  /* the pairing card, the send zone and what's arrived */
+  .live { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 100px; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.16em; color: var(--muted); border: 1px solid var(--line); }
+  .live i { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+  .live.on { color: var(--turf); border-color: color-mix(in srgb, var(--turf) 50%, transparent); }
+  .live.on i { background: var(--turf); box-shadow: 0 0 8px var(--turf); animation: glow 1.4s ease-in-out infinite; }
+  @keyframes glow { 50% { opacity: 0.4; } }
+
+  .grid { display: grid; gap: 14px; margin-top: 18px; }
+  @media (min-width: 900px) { .grid.host { grid-template-columns: minmax(300px, 380px) 1fr; } }
+  .card { border-radius: 18px; border: 1px solid var(--line); background: var(--panel); padding: 18px; position: relative; overflow: hidden; }
+  .card h2 { font-family: "Syne", sans-serif; font-weight: 800; font-size: 1.15rem; }
+  .card p { color: var(--muted); font-size: 0.92rem; margin-top: 6px; }
+
+  .pair { text-align: center; }
+  .qr { width: min(100%, 250px); aspect-ratio: 1; margin: 14px auto 0; padding: 8px; border-radius: 20px; background: #f2f0ea; box-shadow: 0 0 0 3px var(--c), 0 0 30px color-mix(in srgb, var(--c) 45%, transparent); }
+  .qr svg { display: block; width: 100%; height: 100%; }
+  .pair .row { display: flex; justify-content: center; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+  .paired { display: grid; place-items: center; gap: 10px; padding: 10px 0 4px; }
+  .paired svg { width: 120px; height: 80px; overflow: visible; }
+  .dot { animation: hop 1.6s ease-in-out infinite; }
+  @keyframes hop { 0% { transform: translate(0, 0); opacity: 0; } 15%, 85% { opacity: 1; } 100% { transform: translate(64px, -10px); opacity: 0; } }
+
+  .drop { display: grid; place-items: center; text-align: center; gap: 10px; min-height: 220px; border-radius: 18px; border: 2px dashed color-mix(in srgb, var(--c) 40%, transparent); background: color-mix(in srgb, var(--c) 4%, transparent); padding: 22px; transition: background 0.2s, border-color 0.2s; }
+  .drop.over { background: color-mix(in srgb, var(--c) 12%, transparent); border-color: var(--c); }
+  .drop.off { opacity: 0.45; }
+  .drop b { font-family: "Syne", sans-serif; font-size: 1.2rem; }
+  .drop small { color: var(--muted); }
+  .pick { display: inline-flex; align-items: center; justify-content: center; gap: 10px; padding: 16px 26px; border-radius: 18px; background: var(--c); color: #05070d; font-family: "Syne", sans-serif; font-weight: 800; font-size: 1.15rem; box-shadow: 0 0 22px color-mix(in srgb, var(--c) 50%, transparent); cursor: pointer; }
+  .pick:active { transform: scale(0.97); }
+  .pick.big { width: 100%; padding: 22px; font-size: 1.35rem; }
+  .pick input { display: none; }
+
+  .shelf-head { display: flex; align-items: center; gap: 10px; margin-top: 26px; }
+  .shelf-head h2 { flex: 1; font-family: "Syne", sans-serif; font-weight: 800; font-size: 1.15rem; }
+  .shelf { display: grid; gap: 12px; margin-top: 12px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+  .empty { color: var(--faint); font-size: 0.92rem; margin-top: 10px; }
+  .tile { border-radius: 16px; border: 1px solid var(--line); background: var(--panel); overflow: hidden; display: flex; flex-direction: column; animation: pop 0.45s var(--ease); }
+  @keyframes pop { from { transform: scale(0.92); opacity: 0; } }
+  .tile .thumb { aspect-ratio: 4 / 3; background: repeating-conic-gradient(#11131d 0% 25%, #0b0d15 0% 50%) 0 0 / 18px 18px; display: grid; place-items: center; overflow: hidden; }
+  .tile .thumb img, .tile .thumb video { width: 100%; height: 100%; object-fit: contain; }
+  .tile .thumb .ext { font-family: var(--mono); font-size: 1.2rem; color: var(--c); }
+  .tile .meta { padding: 9px 12px 4px; font-size: 0.85rem; min-width: 0; }
+  .tile .meta b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile .meta span { color: var(--faint); font-size: 0.78rem; font-family: var(--mono); }
+  .tile .acts { display: flex; gap: 6px; padding: 6px 10px 10px; }
+  .tile .acts .btn { flex: 1; }
+  .bar2 { height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.08); margin: 6px 12px 12px; overflow: hidden; }
+  .bar2 i { display: block; height: 100%; width: 0; background: var(--c); box-shadow: 0 0 8px var(--c); transition: width 0.2s; }
+  .tile.out .meta span::before { content: "→ "; }
+  .tile.fail { border-color: rgba(255, 90, 106, 0.5); }
+
+  .phone .sub { margin-bottom: 4px; }
+  .phone .tips { color: var(--faint); font-size: 0.82rem; text-align: center; margin-top: 10px; }
+  .state { text-align: center; padding: 30px 10px; }
+  .state b { display: block; font-family: "Syne", sans-serif; font-size: 1.4rem; }
+  .state p { color: var(--muted); margin-top: 8px; }
+</style>
+</head>
+<body style="--c: var(--turf)">
+<div class="wrap">
+  <div class="top"><a class="back" href="../work.html">&larr; Work.</a><span class="live" id="live"><i></i><b>OFFLINE</b></span></div>
+  <h1>Beam<span>.</span></h1>
+  <p class="sub" id="sub">Phone to PC in a scan. Open this on your computer, scan the code with your phone, then send screenshots and photos across. It works the other way too.</p>
+
+  <!-- the computer (or whoever opened it first): a code to scan, somewhere to drop files -->
+  <div class="grid host" id="host" hidden>
+    <section class="card pair" id="pair">
+      <div id="pair-wait">
+        <h2>Scan with your phone</h2>
+        <p>Point your phone's camera at the code and open the link.</p>
+        <div class="qr" id="qr" aria-label="QR code to pair your phone"></div>
+        <div class="row"><button class="btn small" id="copy-link">Copy link</button><button class="btn small" id="new-code">New code</button></div>
+      </div>
+      <div id="pair-done" hidden>
+        <div class="paired" aria-hidden="true"><svg viewBox="0 0 120 80" fill="none" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="8" y="18" width="24" height="44" rx="5" stroke="#39ff88" stroke-width="3"/>
+          <rect x="62" y="12" width="50" height="34" rx="4" stroke="#25e3ee" stroke-width="3"/><path d="M78 58h18M87 46v12" stroke="#25e3ee" stroke-width="3"/>
+          <circle class="dot" cx="20" cy="36" r="4" fill="#ffd23f"/></svg></div>
+        <h2>Phone connected</h2>
+        <p id="pair-note">Send from your phone and it lands below.</p>
+        <div class="row"><button class="btn small" id="unpair">Pair a different phone</button></div>
+      </div>
+    </section>
+    <section class="drop off" id="drop">
+      <div>
+        <b>Send to your phone</b>
+        <p class="note">Drop files here, paste a screenshot (<kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>V</kbd>), or</p>
+        <label class="pick" style="margin-top:12px"><input type="file" id="pick-host" multiple>Choose files</label>
+        <p class="note" id="drop-note">Pair your phone first.</p>
+      </div>
+    </section>
+  </div>
+
+  <!-- the phone: one big button -->
+  <div class="phone" id="phone" hidden>
+    <div class="state" id="phone-wait"><b>Joining…</b><p>Connecting to your computer.</p></div>
+    <div id="phone-go" hidden>
+      <label class="pick big" style="margin-top:18px"><input type="file" id="pick-phone" multiple>&#128247; Send photos &amp; files</label>
+      <p class="tips">Screenshots, photos, videos or any file. Keep this page open while they send.</p>
+    </div>
+  </div>
+
+  <div class="shelf-head"><h2>Arrived</h2><button class="btn small" id="save-all" hidden>Save all</button></div>
+  <div class="shelf" id="in-shelf"></div>
+  <p class="empty" id="in-empty">Nothing yet.</p>
+
+  <div id="out-wrap" hidden>
+    <div class="shelf-head"><h2>Sent</h2></div>
+    <div class="shelf" id="out-shelf"></div>
+  </div>
+
+  <p class="foot">Files go straight between your two screens, encrypted with a key only they have. The relay in the middle can't read them, and nothing is kept anywhere.</p>
+</div>
+<script src="kit.js"></script>
+<script src="../assets/duo.js"></script>
+<script>
+(() => {
+  const { $, toast, copy, download, fmtBytes, esc } = Kit;
+  if (!window.Duo || !Duo.ok()) { $("#sub").textContent = "This browser can't do Beam (it needs WebCrypto). Try a newer one."; return; }
+
+  // ---- which end are we? -------------------------------------------------------------
+  // #j=room.key      a fresh scan: we're the phone (a new id, then it becomes #g=…)
+  // #g=room.key.me   the phone, after a reload
+  // #h=room.key.me   the computer, after a reload
+  const H = location.hash.match(/^#([jgh])=([A-Za-z0-9_-]{16,64})\.([A-Za-z0-9_-]{43})(?:\.([A-Za-z0-9_-]{6,16}))?$/);
+  let role, room, me;
+  const setHash = () => history.replaceState(null, "", "#" + (role === "host" ? "h" : "g") + "=" + room.r + "." + room.k + "." + me);
+  const CH = 30000;            // bytes per message: well under the relay's 64 KB once sealed
+  const WIN = 16;              // messages in flight before we wait to hear back
+  const MAX = 100 * 1048576;   // 100 MB a file
+
+  let duo = null, st = { sock: "off", peer: false, paired: false, full: false };
+  const start = () => {
+    duo = Duo.connect({ room, role, me, onMsg, onState: (s) => { st = s; paint(); if (s.peer) pump(); }, onPeer: () => { paint(); toast(role === "host" ? "Phone connected" : "Connected"); } });
+    paint();
+  };
+  const newRoom = async () => { if (duo) duo.stop(); duo = null; room = await Duo.newRoom(); setHash(); Duo.qr($("#qr"), Duo.joinUrl(room)); start(); };
+
+  if (H && H[1] !== "h") { role = "guest"; room = { r: H[2], k: H[3] }; me = H[4] || Duo.id(6); setHash(); start(); }
+  else if (H) { role = "host"; room = { r: H[2], k: H[3] }; me = H[4] || Duo.id(6); setHash(); Duo.qr($("#qr"), Duo.joinUrl(room)); start(); }
+  else { role = "host"; me = Duo.id(6); newRoom(); }
+
+  // ---- the screen ----------------------------------------------------------------------
+  function paired() { return !!(room && room.peer); }   // (a declaration: the phone paints before we get here)
+  function paint() {
+    const live = st.sock === "on" && st.peer;
+    $("#live").classList.toggle("on", live);
+    $("#live b").textContent = live ? "LIVE" : st.sock !== "on" ? (st.sock === "connecting" ? "CONNECTING" : "OFFLINE") : paired() ? (role === "host" ? "PHONE AWAY" : "PC AWAY") : "WAITING";
+    $("#host").hidden = role !== "host"; $("#phone").hidden = role !== "guest";
+    if (role === "host") {
+      $("#pair-wait").hidden = paired(); $("#pair-done").hidden = !paired();
+      $("#drop").classList.toggle("off", !paired());
+      $("#drop-note").textContent = paired() ? (live ? "They'll arrive on your phone." : "Your phone's away: they'll send when it's back.") : "Pair your phone first.";
+      $("#pair-note").textContent = live ? "Send from your phone and it lands below." : "Your phone's gone quiet. Open Beam on it again and it'll reconnect.";
+    } else {
+      const ok = paired() || st.peer;
+      $("#phone-wait").hidden = ok && !st.full; $("#phone-go").hidden = !ok || st.full;
+      if (st.full) $("#phone-wait").innerHTML = "<b>Already paired</b><p>That code's in use by another phone. Press “New code” on your computer and scan again.</p>";
+      $("#sub").textContent = ok ? "Connected to your computer. Pick what to send and it'll appear there." : "Connecting to your computer…";
+    }
+  }
+
+  // ---- sending -------------------------------------------------------------------------
+  const outQ = []; let pumping = false, wake = null;
+  const b64 = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+  const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
+  const holdAwake = async (on) => { try { if (on && !wake && navigator.wakeLock) wake = await navigator.wakeLock.request("screen"); if (!on && wake) { wake.release(); wake = null; } } catch (_) {} };
+
+  const send = (files) => {
+    if (!paired()) return toast(role === "host" ? "Pair your phone first" : "Not connected yet");
+    for (const f of files) {
+      if (f.size > MAX) { toast(f.name + " is over 100 MB"); continue; }
+      const it = { id: Duo.id(6), file: f, name: f.name || "file", type: f.type || "application/octet-stream", size: f.size, n: Math.max(1, Math.ceil(f.size / CH)), next: 0, acked: 0, head: false, last: Date.now() };
+      it.el = tile($("#out-shelf"), it, true); outQ.push(it);
+    }
+    $("#out-wrap").hidden = !outQ.length;
+    holdAwake(true); pump();
+  };
+  async function pump() {
+    if (pumping || !duo) return;
+    pumping = true;
+    try {
+      const it = outQ.find((x) => !x.done);
+      if (!it) { holdAwake(false); return; }
+      if (!it.head) { duo.send({ k: "f", id: it.id, name: it.name, type: it.type, size: it.size, n: it.n }); it.head = true; }
+      while (it.next < it.n && it.next < it.acked + WIN) {
+        const i = it.next++;
+        const part = new Uint8Array(await it.file.slice(i * CH, (i + 1) * CH).arrayBuffer());
+        duo.send({ k: "c", id: it.id, i, d: b64(part) });
+      }
+    } finally { pumping = false; }
+  }
+  const onAck = (o) => {
+    const it = outQ.find((x) => x.id === o.id); if (!it || it.done) return;
+    const now = Date.now();
+    if (o.got > it.acked) { it.acked = Math.min(o.got, it.n); it.last = now; }
+    // they've seen a later piece than the ones they have in a row: something went missing, so go back for it
+    if (o.top > o.got && o.got === it.acked && it.next > it.acked && now - (it.rew || 0) > 800) { it.next = it.acked; it.rew = now; }
+    progress(it.el, it.acked / it.n);
+    if (it.acked >= it.n) { it.done = true; it.el.querySelector(".meta span").textContent = fmtBytes(it.size) + " · sent ✓"; pump(); }
+    else pump();
+  };
+  // nothing back for a while (a blip, a pocket): go again from what they've confirmed
+  setInterval(() => {
+    const it = outQ.find((x) => !x.done);
+    if (it && Date.now() - it.last > 3000) { it.next = it.acked; it.head = false; it.last = Date.now(); pump(); }
+  }, 1000);
+
+  // ---- receiving -----------------------------------------------------------------------
+  const inc = new Map(); const done = [];
+  function onMsg(o) {
+    if (o.k === "f" && typeof o.id === "string" && Number.isInteger(o.n) && o.n > 0 && o.n < 10000) {
+      let it = inc.get(o.id);
+      if (!it) { it = { id: o.id, name: String(o.name || "file").slice(0, 200), type: String(o.type || ""), size: +o.size || 0, n: o.n, parts: new Array(o.n), got: 0, have: 0, top: 0 }; inc.set(o.id, it); it.el = tile($("#in-shelf"), it, false); }
+      return ack(it, true);
+    }
+    if (o.k === "c") {
+      const it = inc.get(o.id); if (!it) return;
+      if (it.blob) return ack(it, false);   // our "all done" went missing: say it again
+      if (!Number.isInteger(o.i) || o.i < 0 || o.i >= it.n || typeof o.d !== "string") return;
+      if (!it.parts[o.i]) { try { it.parts[o.i] = unb64(o.d); it.have++; } catch (_) { return; } }
+      if (o.i >= it.top) it.top = o.i + 1;
+      while (it.got < it.n && it.parts[it.got]) it.got++;
+      progress(it.el, it.have / it.n);
+      if (it.got === it.n) finish(it);
+      return ack(it, it.got === it.n);
+    }
+    if (o.k === "a") return onAck(o);
+  }
+  const ack = (it, now) => {   // tell them how far we've got (gathered up, not one per message)
+    clearTimeout(it.t);
+    const go = () => duo && duo.send({ k: "a", id: it.id, got: it.got, top: Math.max(it.top || 0, it.got) });
+    if (now) go(); else it.t = setTimeout(go, 120);
+  };
+  const finish = (it) => {
+    it.blob = new Blob(it.parts, { type: it.type }); it.parts = null;
+    it.name = uniqueName(it.name, it.type);
+    it.url = URL.createObjectURL(it.blob);
+    fill(it); done.push(it);
+    $("#save-all").hidden = done.length < 2;
+    toast("Arrived: " + it.name);
+    if (navigator.vibrate) try { navigator.vibrate(20); } catch (_) {}
+  };
+  const used = new Set();
+  const uniqueName = (name, type) => {
+    let n = name && name !== "file" ? name : "beam-" + new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-") + (type.startsWith("image/") ? "." + (type.split("/")[1] || "png").replace("jpeg", "jpg") : "");
+    const dot = n.lastIndexOf("."), base = dot > 0 ? n.slice(0, dot) : n, ext = dot > 0 ? n.slice(dot) : "";
+    for (let k = 2; used.has(n); k++) n = base + " (" + k + ")" + ext;
+    used.add(n); return n;
+  };
+
+  // ---- tiles ---------------------------------------------------------------------------
+  function tile(shelf, it, out) {
+    const t = document.createElement("div"); t.className = "tile" + (out ? " out" : "");
+    const ext = (it.name.split(".").pop() || "file").slice(0, 5).toUpperCase();
+    t.innerHTML = '<div class="thumb"><span class="ext"></span></div><div class="meta"><b></b><span></span></div><div class="bar2"><i></i></div>';
+    t.querySelector(".ext").textContent = it.name.includes(".") ? ext : "FILE";
+    t.querySelector(".meta b").textContent = it.name; t.querySelector(".meta span").textContent = fmtBytes(it.size) + (out ? " · sending" : " · arriving");
+    if (out && it.type.startsWith("image/")) { const im = new Image(); im.src = URL.createObjectURL(it.file); im.alt = ""; t.querySelector(".thumb").replaceChildren(im); }
+    shelf.prepend(t);
+    if (!out) $("#in-empty").hidden = true;
+    return t;
+  }
+  const progress = (el, f) => { const i = el.querySelector(".bar2 i"); if (i) i.style.width = Math.round(f * 100) + "%"; };
+  function fill(it) {
+    const t = it.el, th = t.querySelector(".thumb");
+    if (it.type.startsWith("image/")) { const im = new Image(); im.src = it.url; im.alt = it.name; th.replaceChildren(im); }
+    else if (it.type.startsWith("video/")) { const v = document.createElement("video"); v.src = it.url; v.controls = true; v.playsInline = true; th.replaceChildren(v); }
+    t.querySelector(".meta b").textContent = it.name;
+    t.querySelector(".meta span").textContent = fmtBytes(it.size);
+    t.querySelector(".bar2").remove();
+    const acts = document.createElement("div"); acts.className = "acts";
+    if (it.type.startsWith("image/") && window.ClipboardItem) {
+      const c = document.createElement("button"); c.className = "btn small go"; c.textContent = "Copy"; c.onclick = () => copyImage(it); acts.appendChild(c);
+    }
+    const s = document.createElement("button"); s.className = "btn small" + (acts.children.length ? "" : " go"); s.textContent = "Save"; s.onclick = () => download(it.name, it.blob); acts.appendChild(s);
+    if (navigator.share && navigator.canShare && role === "guest") {
+      const sh = document.createElement("button"); sh.className = "btn small"; sh.textContent = "Share";
+      sh.onclick = async () => { const f = new File([it.blob], it.name, { type: it.type }); try { if (navigator.canShare({ files: [f] })) await navigator.share({ files: [f] }); } catch (_) {} };
+      acts.appendChild(sh);
+    }
+    t.appendChild(acts);
+  }
+  // clipboards take PNG: anything else is redrawn as one first
+  async function copyImage(it) {
+    try {
+      const png = it.type === "image/png" ? it.blob : await (async () => {
+        const bmp = await createImageBitmap(it.blob), cv = document.createElement("canvas"); cv.width = bmp.width; cv.height = bmp.height;
+        cv.getContext("2d").drawImage(bmp, 0, 0); return await new Promise((r) => cv.toBlob(r, "image/png"));
+      })();
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+      toast("Image copied: paste it anywhere");
+    } catch (_) { toast("Couldn't copy that one: use Save"); }
+  }
+
+  // ---- ways in ---------------------------------------------------------------------------
+  const takeFiles = (e) => { const fs = [...(e.target.files || [])]; e.target.value = ""; if (fs.length) send(fs); };
+  $("#pick-phone").addEventListener("change", takeFiles);
+  $("#pick-host").addEventListener("change", takeFiles);
+  const drop = $("#drop");
+  addEventListener("dragover", (e) => { if (role !== "host") return; e.preventDefault(); drop.classList.add("over"); });
+  addEventListener("dragleave", (e) => { if (!e.relatedTarget) drop.classList.remove("over"); });
+  addEventListener("drop", (e) => { if (role !== "host") return; e.preventDefault(); drop.classList.remove("over"); const fs = [...(e.dataTransfer.files || [])]; if (fs.length) send(fs); });
+  addEventListener("paste", (e) => {
+    const fs = [...(e.clipboardData && e.clipboardData.files || [])];
+    if (!fs.length) return;
+    e.preventDefault();
+    send(fs.map((f, k) => f.name && f.name !== "image.png" ? f : new File([f], "pasted-" + new Date().toISOString().slice(11, 19).replace(/:/g, "") + (k ? "-" + k : "") + "." + ((f.type.split("/")[1] || "png").replace("jpeg", "jpg")), { type: f.type })));
+  });
+  $("#copy-link").addEventListener("click", () => room && copy(Duo.joinUrl(room), "Link copied"));
+  $("#new-code").addEventListener("click", () => newRoom());
+  $("#unpair").addEventListener("click", () => newRoom());
+  $("#save-all").addEventListener("click", async () => { for (const it of done) { download(it.name, it.blob); await new Promise((r) => setTimeout(r, 350)); } });
+  // leaving mid-send loses the rest: say so
+  addEventListener("beforeunload", (e) => { if (outQ.some((x) => !x.done)) { e.preventDefault(); e.returnValue = ""; } });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#07080f">
+<title>XML. — XML to JSON and back, format</title>
+<meta name="description" content="Turn XML into JSON and JSON into XML, or pretty-print and minify XML. Runs in your browser; nothing is sent anywhere.">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<link rel="stylesheet" href="kit.css">
+</head>
+<body style="--c: var(--orange)">
+<div class="wrap">
+  <div class="top"><a class="back" href="../work.html">&larr; Work.</a><span class="priv">Runs in your browser</span></div>
+  <h1>XML<span>.</span></h1>
+  <p class="sub">XML &harr; JSON. Attributes become <code>@name</code>, repeated elements become arrays, and back again. Or just tidy up some XML.</p>
+
+  <div class="bar">
+    <div class="seg" id="mode" role="group" aria-label="What to do">
+      <button data-v="x2j">XML &rarr; JSON</button>
+      <button data-v="j2x">JSON &rarr; XML</button>
+      <button data-v="fmt">Format XML</button>
+    </div>
+    <label class="field">Indent
+      <select id="indent"><option value="2">2 spaces</option><option value="4">4 spaces</option><option value="tab">Tab</option><option value="min">None (minify)</option></select>
+    </label>
+    <label class="opt" id="typed-f"><input type="checkbox" id="typed"> Numbers &amp; booleans</label>
+    <label class="opt" id="cdata-f" title="Off: CDATA sections are kept apart as #cdata"><input type="checkbox" id="cdata" checked> CDATA as text</label>
+    <label class="opt" id="decl-f"><input type="checkbox" id="decl" checked> <span>&lt;?xml?&gt; declaration</span></label>
+  </div>
+
+  <div class="panes two">
+    <section class="pane">
+      <div class="pane-head"><span class="name" id="in-name">XML</span>
+        <button class="btn small" id="sample">Sample</button>
+        <button class="btn small" data-paste="#in">Paste</button>
+        <button class="btn small" data-clear="#in">Clear</button>
+      </div>
+      <textarea class="code" id="in" spellcheck="false" autocomplete="off"></textarea>
+      <div class="pane-foot" id="in-foot"></div>
+    </section>
+    <section class="pane">
+      <div class="pane-head"><span class="name" id="out-name">JSON</span>
+        <button class="btn small" id="swap" title="Use the output as the input">&#8644; Use as input</button>
+        <button class="btn small" id="save">Save</button>
+        <button class="btn small go" data-copy="#out">Copy</button>
+      </div>
+      <textarea class="code" id="out" readonly spellcheck="false" placeholder="The result shows here as you type"></textarea>
+      <div class="pane-foot" id="out-foot"></div>
+    </section>
+  </div>
+  <div class="err" id="err" hidden></div>
+  <p class="note" id="x2j-note">Comments and processing instructions are dropped going to JSON. Text mixed in between child elements becomes one <code>#text</code>, so its position is lost.</p>
+  <p class="foot">Nothing you paste leaves this page.</p>
+</div>
+<script src="kit.js"></script>
+<script>
+(() => {
+  const { $, seg, bytes, fmtBytes, debounce, download, toast, n } = Kit;
+  const inp = $("#in"), out = $("#out"), err = $("#err");
+
+  const escText = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const escAttr = (s) => escText(s).replace(/"/g, "&quot;").replace(/\n/g, "&#10;").replace(/\r/g, "&#13;").replace(/\t/g, "&#9;");
+  const cdataOf = (s) => "<![CDATA[" + String(s).replace(/]]>/g, "]]]]><![CDATA[>") + "]]>";   // "]]>" can't sit inside one section, so split it
+  const indentUnit = () => ({ tab: "\t", min: "" }[$("#indent").value] ?? " ".repeat(+$("#indent").value));
+
+  /* ---------- reading XML, with a useful error ---------- */
+  class Oops extends Error {}
+  const parseXml = (text) => {
+    const doc = new DOMParser().parseFromString(text, "application/xml");
+    // browsers report errors as a <parsererror> element in their own namespace (so a real <parsererror> in your XML is fine)
+    const pe = [...doc.getElementsByTagNameNS("*", "parsererror")].find((e) => /xhtml|mozilla/.test(e.namespaceURI || ""));
+    if (!pe) return doc;
+    const raw = ((pe.querySelector("div") || pe).firstChild?.textContent ?? pe.textContent).trim();      // Chrome/Safari put it in a <div>; Firefox in the text
+    const line = +(raw.match(/line(?: number)? (\d+)/i) || [])[1] || 0, col = +(raw.match(/column (\d+)/i) || [])[1] || 0;
+    const msg = raw.replace(/^error on line \d+ at column \d+:\s*/i, "").replace(/^XML Parsing Error:\s*/i, "").replace(/\s*Location:[\s\S]*$/, "").trim();
+    throw Object.assign(new Oops(msg || "The browser couldn't read it"), { line, col });
+  };
+  const showErr = (text, e, what) => {
+    if (e.line) {
+      const src = (text.split(/\r?\n/)[e.line - 1] || "").replace(/\t/g, " ");
+      const col = Math.min(Math.max(e.col, 1), src.length + 1);
+      err.textContent = `Not valid ${what} — line ${e.line}${e.col ? ", column " + e.col : ""}: ${e.message}\n${src}\n${" ".repeat(col - 1)}^`;
+    } else err.textContent = `Not valid ${what}: ${e.message}`;
+    err.hidden = false;
+  };
+
+  /* ---------- XML → JSON ---------- */
+  // "12" → 12 and "true" → true; leading zeros ("007") and integers too big to hold exactly stay text
+  const typedValue = (s, on) => {
+    if (!on) return s;
+    if (s === "true" || s === "false") return s === "true";
+    if (/^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/.test(s)) { const v = +s; if (/[.eE]/.test(s) ? Number.isFinite(v) : Number.isSafeInteger(v)) return v; }
+    return s;
+  };
+  const toJson = (el, o, st, depth = 1) => {
+    st.elements++; st.depth = Math.max(st.depth, depth);
+    const obj = {}, multi = new Set(), texts = [], cdata = [];
+    let kids = 0;
+    for (const a of el.attributes) { obj["@" + a.name] = typedValue(a.value, o.typed); st.attrs++; }
+    for (const c of el.childNodes) {
+      if (c.nodeType === 1) {
+        const k = c.nodeName, v = toJson(c, o, st, depth + 1);
+        if (!(k in obj)) obj[k] = v; else if (multi.has(k)) obj[k].push(v); else { obj[k] = [obj[k], v]; multi.add(k); }   // repeats become an array
+        kids++;
+      } else if (c.nodeType === 3) texts.push(c.data);
+      else if (c.nodeType === 4) (o.cdata ? texts : cdata).push(c.data);
+    }
+    // text: exact when it's the only content, trimmed and joined when it's mixed in with child elements; whitespace-only is ignored
+    const text = kids ? texts.map((t) => t.trim()).filter(Boolean).join(" ") : texts.join("").trim() ? texts.join("") : "";
+    const nAttrs = el.attributes.length;
+    if (!nAttrs && !kids && !cdata.length) return typedValue(text, o.typed);
+    if (text) obj["#text"] = typedValue(text, o.typed);
+    if (cdata.length) obj["#cdata"] = cdata.join("");
+    // put #text / #cdata straight after the attributes, so it reads in document order
+    const ordered = {};
+    for (const k of Object.keys(obj)) if (k[0] === "@") ordered[k] = obj[k];
+    for (const k of ["#text", "#cdata"]) if (k in obj) ordered[k] = obj[k];
+    for (const k of Object.keys(obj)) if (k[0] !== "@" && k[0] !== "#") ordered[k] = obj[k];
+    return ordered;
+  };
+
+  /* ---------- JSON → XML ---------- */
+  const NAME = /^[\p{L}_][\p{L}\p{N}_.\-]*(:[\p{L}_][\p{L}\p{N}_.\-]*)?$/u;
+  const toXml = (v, ind, withDecl) => {
+    const nl = ind === "" ? "" : "\n", st = { elements: 0, renamed: new Set(), wrapped: false };
+    const name = (k) => {
+      if (NAME.test(k)) return k;
+      let s = String(k).replace(/[^\p{L}\p{N}_.\-]/gu, "_");
+      if (!/^[\p{L}_]/u.test(s)) s = "_" + s;
+      st.renamed.add(k); return s;
+    };
+    const scalar = (x) => x !== null && typeof x === "object" ? JSON.stringify(x) : x == null ? "" : String(x);
+    const el = (k, x, depth) => {
+      if (Array.isArray(x)) return x.map((y) => el(k, Array.isArray(y) ? { item: y } : y, depth)).join("");   // arrays repeat the element
+      const tag = name(k), pad = ind.repeat(depth);
+      st.elements++;
+      if (x === null || typeof x !== "object") { const t = scalar(x); return pad + (t === "" ? `<${tag}/>` : `<${tag}>${escText(t)}</${tag}>`) + nl; }
+      let attrs = "", body = "", text = "";
+      const kids = [];
+      for (const [kk, y] of Object.entries(x)) {
+        if (kk[0] === "@" && kk.length > 1) attrs += ` ${name(kk.slice(1))}="${escAttr(scalar(y))}"`;
+        else if (kk === "#text") text += escText(scalar(y));
+        else if (kk === "#cdata") text += cdataOf(scalar(y));
+        else kids.push([kk, y]);
+      }
+      if (!kids.length) return pad + (text ? `<${tag}${attrs}>${text}</${tag}>` : `<${tag}${attrs}/>`) + nl;
+      if (text) body += ind.repeat(depth + 1) + text + nl;
+      for (const [kk, y] of kids) body += el(kk, y, depth + 1);
+      return pad + `<${tag}${attrs}>` + nl + body + pad + `</${tag}>` + nl;
+    };
+    // one key holding one thing is the root element; anything else gets wrapped in <root>
+    let rootKey = "root", rootVal = v;
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      const keys = Object.keys(v);
+      if (keys.length === 1 && !/^[@#]/.test(keys[0]) && !Array.isArray(v[keys[0]])) [rootKey, rootVal] = [keys[0], v[keys[0]]];
+      else st.wrapped = true;
+    } else { st.wrapped = true; if (Array.isArray(v)) rootVal = { item: v }; }
+    const xml = (withDecl ? '<?xml version="1.0" encoding="UTF-8"?>' + nl : "") + el(rootKey, rootVal, 0);
+    return { xml: xml.replace(/\n$/, ""), st };
+  };
+
+  /* ---------- Format XML ---------- */
+  const formatXml = (doc, text, ind) => {
+    const nl = ind === "" ? "" : "\n", st = { elements: 0 };
+    const blank = (c) => c.nodeType === 3 && !c.data.trim();
+    const attrs = (el) => [...el.attributes].map((a) => ` ${a.name}="${escAttr(a.value)}"`).join("");
+    // exactly as written: for text-only and mixed content, where adding line breaks would change the text
+    const inline = (c) => {
+      if (c.nodeType === 3) return escText(c.data);
+      if (c.nodeType === 4) return cdataOf(c.data);
+      if (c.nodeType === 8) return `<!--${c.data}-->`;
+      if (c.nodeType === 7) return `<?${c.target} ${c.data}?>`;
+      if (c.nodeType !== 1) return "";
+      st.elements++;
+      return c.childNodes.length ? `<${c.nodeName}${attrs(c)}>${[...c.childNodes].map(inline).join("")}</${c.nodeName}>` : `<${c.nodeName}${attrs(c)}/>`;
+    };
+    const node = (c, depth) => {
+      const pad = ind.repeat(depth);
+      if (c.nodeType !== 1) return blank(c) ? "" : pad + inline(c).trim() + nl;
+      const kids = [...c.childNodes];
+      const mixed = kids.some((k) => (k.nodeType === 3 && k.data.trim()) || k.nodeType === 4);
+      if (!kids.length || mixed || !kids.some((k) => k.nodeType === 1 || k.nodeType === 8 || k.nodeType === 7)) return pad + inline(c) + nl;
+      st.elements++;
+      return pad + `<${c.nodeName}${attrs(c)}>` + nl + kids.map((k) => node(k, depth + 1)).join("") + pad + `</${c.nodeName}>` + nl;
+    };
+    // the parser drops the <?xml …?> declaration and the DOCTYPE's insides, so take those from the original text
+    const decl = (text.match(/^﻿?\s*(<\?xml\s[\s\S]*?\?>)/) || [])[1];
+    const dtd = (text.match(/<!DOCTYPE\s[^[>]*(\[[\s\S]*?\]\s*)?>/i) || [])[0];
+    let xml = decl ? decl + nl : "";
+    for (const c of doc.childNodes) xml += c.nodeType === 10 ? (dtd || `<!DOCTYPE ${c.name}>`) + nl : node(c, 0);
+    return { xml: xml.replace(/\n$/, ""), st };
+  };
+
+  /* ---------- the page ---------- */
+  const SAMPLE_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<library name="Putt." open="true">
+  <!-- a little catalogue -->
+  <book id="1" lang="en">
+    <title>The Hobbit</title>
+    <author>J. R. R. Tolkien</author>
+    <year>1937</year>
+    <tags><tag>fantasy</tag><tag>classic</tag></tags>
+  </book>
+  <book id="2" lang="en">
+    <title>Dune</title>
+    <author>Frank Herbert</author>
+    <year>1965</year>
+    <note><![CDATA[Spice & <sand>]]></note>
+  </book>
+  <motto lang="fr">Lire, c'est vivre.</motto>
+</library>`;
+  const SAMPLE_JSON = `{
+  "order": {
+    "@id": "A-1042",
+    "@status": "paid",
+    "customer": { "name": "Ava Jones", "email": "ava@example.com" },
+    "item": [
+      { "@sku": "PUT-18", "#text": "Putter & cover" },
+      { "@sku": "BAL-03", "#text": "Balls <3 pack>" }
+    ],
+    "total": 42.5,
+    "gift": false,
+    "note": null
+  }
+}`;
+  const NAMES = { x2j: ["XML", "JSON"], j2x: ["JSON", "XML"], fmt: ["XML", "Formatted"] };
+  const PH = { x2j: "Paste XML here, e.g. <greeting lang=\"en\">Hello</greeting>", j2x: 'Paste JSON here, e.g. {"greeting": {"@lang": "en", "#text": "Hello"}}', fmt: "Paste XML here to tidy it up" };
+
+  const foot = (el, parts) => { el.innerHTML = ""; parts.filter(Boolean).forEach(([t, cls]) => { const s = document.createElement("span"); s.textContent = t; if (cls) s.className = cls; el.append(s); }); };
+  const sizeOf = (t) => `${n(t.split("\n").length, "line")} · ${fmtBytes(bytes(t))}`;
+
+  const run = () => {
+    const text = inp.value, mode = modeSeg.get(), ind = indentUnit();
+    err.hidden = true;
+    [$("#in-name").textContent, $("#out-name").textContent] = NAMES[mode];
+    inp.placeholder = PH[mode];
+    $("#typed-f").hidden = $("#cdata-f").hidden = mode !== "x2j";
+    $("#decl-f").hidden = mode !== "j2x";
+    $("#x2j-note").hidden = mode !== "x2j";
+    $("#in-foot").textContent = text ? sizeOf(text) : "";
+    if (!text.trim()) { out.value = ""; $("#out-foot").textContent = ""; return; }
+    let result, info = [];
+    try {
+      if (mode === "j2x") {
+        let v;
+        try { v = JSON.parse(text); }
+        catch (e) {   // point at the spot, from the position the browser reports (where it gives one)
+          const p = +((e.message.match(/position (\d+)/) || [])[1] ?? NaN), before = text.slice(0, p);
+          throw Object.assign(new Oops(e.message.replace(/ in JSON at position \d+.*$/, "").replace(/, ".*" is not valid JSON$/s, "").replace(/^JSON\.parse: /, "")), Number.isFinite(p) ? { line: before.split("\n").length, col: p - before.lastIndexOf("\n") } : {});
+        }
+        const r = toXml(v, ind, $("#decl").checked);
+        result = r.xml;
+        info = [[`${n(r.st.elements, "element")}`, "ok"], r.st.wrapped && ["wrapped in <root>"], r.st.renamed.size && [`${n(r.st.renamed.size, "key")} renamed to fit XML`]];
+      } else {
+        const doc = parseXml(text);
+        if (mode === "x2j") {
+          const st = { elements: 0, attrs: 0, depth: 0 };
+          const root = doc.documentElement, v = { [root.nodeName]: toJson(root, { typed: $("#typed").checked, cdata: $("#cdata").checked }, st) };
+          result = JSON.stringify(v, null, ind || undefined);
+          info = [["valid ✓", "ok"], [`${n(st.elements, "element")} · ${n(st.attrs, "attribute")} · ${st.depth} deep`]];
+        } else {
+          const r = formatXml(doc, text, ind);
+          result = r.xml;
+          info = [["valid ✓", "ok"], [n(r.st.elements, "element")]];
+        }
+      }
+    } catch (e) {
+      if (!(e instanceof Oops)) throw e;
+      out.value = ""; $("#out-foot").textContent = "";
+      return showErr(text, e, mode === "j2x" ? "JSON" : "XML");
+    }
+    out.value = result;
+    foot($("#out-foot"), [...info, [sizeOf(result)]]);
+  };
+
+  const modeSeg = seg($("#mode"), run, "x2j");
+  inp.addEventListener("input", debounce(run, 150));
+  ["#indent", "#typed", "#cdata", "#decl"].forEach((s) => $(s).addEventListener("change", run));
+  $("#swap").addEventListener("click", () => {
+    if (!out.value) return;
+    inp.value = out.value;
+    const m = modeSeg.get();
+    if (m === "x2j") modeSeg.set("j2x"); else if (m === "j2x") modeSeg.set("x2j"); else run();
+    inp.focus();
+  });
+  $("#sample").addEventListener("click", () => { inp.value = modeSeg.get() === "j2x" ? SAMPLE_JSON : SAMPLE_XML; run(); });
+  $("#save").addEventListener("click", () => {
+    if (!out.value) return toast("Nothing to save");
+    const json = modeSeg.get() === "x2j";
+    download(json ? "data.json" : "data.xml", out.value, json ? "application/json" : "application/xml");
+  });
+  run();
+})();
+</script>
+</body>
+</html>

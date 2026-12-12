@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#07080f">
+<title>Case. — change case and tidy lines</title>
+<meta name="description" content="Convert text to camelCase, snake_case, kebab-case, Title Case and more, and sort, de-duplicate, trim, number, join or split lines. Runs in your browser; nothing is sent anywhere.">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<link rel="stylesheet" href="kit.css">
+<style>
+  .groups { display: grid; gap: 10px; margin-top: 18px; }
+  .group { display: grid; grid-template-columns: 4.2em 1fr; align-items: center; gap: 10px; }
+  .group > span { color: var(--muted); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+  .group .seg { justify-self: start; }
+  .group .seg button { font-family: var(--mono); font-size: 0.82rem; padding: 7px 9px; }
+  @media (max-width: 620px) {
+    .group { grid-template-columns: 1fr; gap: 6px; }
+    .group .seg button { padding: 6px 9px; }
+  }
+  .bar.opts { min-height: 40px; margin-top: 12px; }
+  .bar.opts .field input { width: 7em; font-family: var(--mono); }
+  .bar.opts .hint { color: var(--faint); font-size: 0.82rem; }
+</style>
+</head>
+<body style="--c: var(--violet)">
+<div class="wrap">
+  <div class="top"><a class="back" href="../work.html">&larr; Work.</a><span class="priv">Runs in your browser</span></div>
+  <h1>Case<span>.</span></h1>
+  <p class="sub">Change case and tidy lines. Pick an action and the result updates as you type; use the output as the input to chain a few together.</p>
+
+  <div class="groups" id="acts">
+    <div class="group"><span>Case</span>
+      <div class="seg" role="group" aria-label="Change case">
+        <button data-v="camel">camelCase</button>
+        <button data-v="pascal">PascalCase</button>
+        <button data-v="snake">snake_case</button>
+        <button data-v="kebab">kebab-case</button>
+        <button data-v="constant">CONSTANT_CASE</button>
+        <button data-v="dot">dot.case</button>
+        <button data-v="title">Title Case</button>
+        <button data-v="sentence">Sentence case</button>
+        <button data-v="lower">lower</button>
+        <button data-v="upper">UPPER</button>
+        <button data-v="alt">aLtErNaTiNg</button>
+      </div>
+    </div>
+    <div class="group"><span>Lines</span>
+      <div class="seg" role="group" aria-label="Tidy lines">
+        <button data-v="az">Sort A→Z</button>
+        <button data-v="za">Sort Z→A</button>
+        <button data-v="nat" title="Numbers in order (2 before 10), ignoring case">Natural sort</button>
+        <button data-v="rev">Reverse</button>
+        <button data-v="dedupe">Remove duplicates</button>
+        <button data-v="empty">Remove empty</button>
+        <button data-v="trim">Trim</button>
+        <button data-v="shuffle">Shuffle</button>
+        <button data-v="number">Number</button>
+        <button data-v="join">Join</button>
+        <button data-v="split">Split</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="bar opts">
+    <label class="opt" data-for="case"><input type="checkbox" id="perline" checked> Each line separately</label>
+    <label class="opt" data-for="dedupe"><input type="checkbox" id="cs" checked> Case-sensitive</label>
+    <label class="field" data-for="join">Join with <input type="text" id="joinsep" value=", " spellcheck="false" autocomplete="off"></label>
+    <span class="hint" data-for="join">empty lines skipped · <kbd>\n</kbd> <kbd>\t</kbd> work</span>
+    <label class="field" data-for="split">Split on <input type="text" id="splitsep" value="," spellcheck="false" autocomplete="off"></label>
+    <label class="opt" data-for="split"><input type="checkbox" id="trimp" checked> Trim pieces</label>
+    <button class="btn small" data-for="shuffle" id="reshuffle">&#8635; Shuffle again</button>
+    <span class="hint" data-for="sort">blank lines sort to the top</span>
+  </div>
+
+  <div class="panes two">
+    <section class="pane">
+      <div class="pane-head"><span class="name">Input</span>
+        <button class="btn small" id="sample">Sample</button>
+        <button class="btn small" data-paste="#in">Paste</button>
+        <button class="btn small" data-clear="#in">Clear</button>
+      </div>
+      <textarea class="code" id="in" spellcheck="false" autocomplete="off" placeholder="Paste some text or a list, one item per line"></textarea>
+      <div class="pane-foot" id="in-foot"></div>
+    </section>
+    <section class="pane">
+      <div class="pane-head"><span class="name" id="out-name">Output</span>
+        <button class="btn small" id="swap" title="Use the output as the input, to chain another action">&#8644; Use as input</button>
+        <button class="btn small go" data-copy="#out">Copy</button>
+      </div>
+      <textarea class="code" id="out" readonly spellcheck="false" placeholder="The result shows here as you type"></textarea>
+      <div class="pane-foot" id="out-foot"></div>
+    </section>
+  </div>
+  <p class="foot">Nothing you paste leaves this page.</p>
+</div>
+<script src="kit.js"></script>
+<script>
+(() => {
+  const { $, $$, debounce, n } = Kit;
+  const inp = $("#in"), out = $("#out");
+  const CASES = ["camel", "pascal", "snake", "kebab", "constant", "dot", "title", "sentence", "lower", "upper", "alt"];
+
+  // ---------- words out of identifiers and prose ----------
+  // "XMLHttpRequest" → XML Http Request, "user_id" → user id, "HTTP2Response" → HTTP2 Response
+  const splitWords = (s) => s
+    .replace(/['’]/g, "")
+    .replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, "$1 $2")
+    .replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, "$1 $2")
+    .split(/[^\p{L}\p{N}\p{M}]+/u).filter(Boolean);
+  const lo = (w) => w.toLocaleLowerCase(), up = (w) => w.toLocaleUpperCase();
+  const cap = (w) => { const [f, ...r] = Array.from(w); return f ? up(f) + r.join("") : w; };
+  const capLo = (w) => cap(lo(w));
+  // one token, no spaces, but clearly several words glued together (snake, kebab, camel…)
+  const isIdent = (s) => !/\s/.test(s.trim()) && splitWords(s).length > 1 && /[_\-.]|\p{Ll}\p{Lu}|\p{Lu}{2}\p{Ll}/u.test(s);
+  const isAcronym = (w) => w.length > 1 && w === up(w) && w !== lo(w);
+
+  const SMALL = new Set("a an the and but or nor for so yet as at by in of off on per to up via vs".split(" "));
+  const title = (s) => {
+    if (isIdent(s)) s = splitWords(s).map((w) => isAcronym(w) ? w : lo(w)).join(" ");
+    else if (!/\p{Ll}/u.test(s)) s = lo(s);   // ALL CAPS in, so start from lower case
+    const re = /[\p{L}\p{N}\p{M}]+(?:['’][\p{L}\p{M}]+)*/gu, ms = [...s.matchAll(re)];
+    let res = "", at = 0;
+    ms.forEach((m, i) => {
+      const w = m[0], before = s.slice(0, m.index).trimEnd(), afterColon = /[:—–?!.]$/.test(before);
+      let t;
+      if (/\p{Lu}/u.test(w.slice(1))) t = w;                 // iPhone, NASA, McDonald: leave alone
+      else if (i && i < ms.length - 1 && !afterColon && SMALL.has(lo(w))) t = lo(w);
+      else t = cap(w);
+      res += s.slice(at, m.index) + t; at = m.index + w.length;
+    });
+    return res + s.slice(at);
+  };
+  const sentence = (s) => {
+    if (isIdent(s)) s = splitWords(s).join(" ");
+    s = lo(s)
+      .replace(/(^|[\s"'(“‘])i(?=['’\s,;:!?)"”]|$)/gu, "$1I")            // the pronoun "I" (but not "i.e.")
+      .replace(/(^\s*|[.!?…]["'”’)]*\s+)(\p{Ll})/gu, (m, a, b, at, all) =>
+        // not after an abbreviation such as "e.g." or "Dr."
+        /(^|[\s(])((\p{L}\.)+\p{L}|vs|mr|mrs|ms|dr|st|no|approx|cf)$/iu.test(all.slice(0, at)) && a[0] === "." ? m : a + up(b));
+    return s;
+  };
+  const alt = (s) => { let k = 0; return Array.from(s, (c) => lo(c) !== up(c) ? (k++ % 2 ? up(c) : lo(c)) : c).join(""); };
+
+  const convert = (kind, s) => {
+    const ws = () => splitWords(s);
+    switch (kind) {
+      case "camel": return ws().map((w, i) => i ? capLo(w) : lo(w)).join("");
+      case "pascal": return ws().map(capLo).join("");
+      case "snake": return ws().map(lo).join("_");
+      case "kebab": return ws().map(lo).join("-");
+      case "constant": return ws().map(up).join("_");
+      case "dot": return ws().map(lo).join(".");
+      case "title": return title(s);
+      case "sentence": return sentence(s);
+      case "lower": return lo(s);
+      case "upper": return up(s);
+      case "alt": return alt(s);
+    }
+  };
+
+  // ---------- lines ----------
+  let seed = 1;
+  const shuffle = (arr) => {   // Fisher–Yates with a seeded generator, so typing doesn't reshuffle everything
+    let a = seed; const r = () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const x = arr.slice();
+    for (let i = x.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [x[i], x[j]] = [x[j], x[i]]; }
+    return x;
+  };
+  const unesc = (s) => s.replace(/\\(n|t|r|\\)/g, (m, c) => ({ n: "\n", t: "\t", r: "\r", "\\": "\\" }[c]));
+  const az = new Intl.Collator(undefined), nat = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+  const lineOp = (kind, lines) => {
+    switch (kind) {
+      case "az": return lines.slice().sort(az.compare);
+      case "za": return lines.slice().sort(az.compare).reverse();
+      case "nat": return lines.slice().sort(nat.compare);
+      case "rev": return lines.slice().reverse();
+      case "dedupe": { const seen = new Set(), cs = $("#cs").checked; return lines.filter((l) => { const k = cs ? l : lo(l); return seen.has(k) ? false : seen.add(k); }); }
+      case "empty": return lines.filter((l) => l.trim());
+      case "trim": return lines.map((l) => l.trim());
+      case "shuffle": return shuffle(lines);
+      case "number": { const w = String(lines.length).length; return lines.map((l, i) => String(i + 1).padStart(w) + ". " + l); }
+      case "join": return [lines.filter((l) => l.trim()).join(unesc($("#joinsep").value))];
+      case "split": {
+        const sep = unesc($("#splitsep").value), tr = $("#trimp").checked;
+        if (!sep) return lines;
+        return lines.flatMap((l) => l.split(sep)).map((p) => tr ? p.trim() : p).filter((p) => !tr || p);
+      }
+    }
+  };
+
+  // ---------- run ----------
+  let act = "camel";
+  const btns = $$("#acts button");
+  const NAMES = Object.fromEntries(btns.map((b) => [b.dataset.v, b.textContent]));
+  const linesOf = (t) => t === "" ? [] : t.replace(/\n$/, "").split("\n");   // a final newline isn't an extra line
+
+  const run = () => {
+    const text = inp.value.replace(/\r\n?/g, "\n"), isCase = CASES.includes(act);
+    btns.forEach((b) => b.classList.toggle("on", b.dataset.v === act));
+    $$(".opts [data-for]").forEach((el) => {
+      const f = el.dataset.for;
+      el.hidden = !(f === act || (f === "case" && isCase && !["lower", "upper"].includes(act)) || (f === "sort" && ["az", "za", "nat"].includes(act)));
+    });
+    $("#out-name").textContent = NAMES[act];
+
+    const inLines = linesOf(text);
+    $("#in-foot").textContent = text ? n(inLines.length, "line") : "";
+    if (!text) { out.value = ""; $("#out-foot").textContent = ""; return; }
+
+    let result;
+    if (isCase) result = $("#perline").checked ? text.split("\n").map((l) => convert(act, l)).join("\n") : convert(act, text);
+    else result = lineOp(act, inLines).join("\n");
+    out.value = result;
+
+    const k = linesOf(result).length, d = inLines.length - k;
+    $("#out-foot").textContent = `${n(inLines.length, "line")} in → ${k.toLocaleString()} out` + (d > 0 ? ` · ${d.toLocaleString()} removed` : d < 0 ? ` · ${(-d).toLocaleString()} added` : "");
+  };
+
+  btns.forEach((b) => b.addEventListener("click", () => { act = b.dataset.v; if (act === "shuffle") seed = (Math.random() * 2 ** 32) >>> 0; run(); }));
+  inp.addEventListener("input", debounce(run, 120));
+  $$(".opts input").forEach((el) => el.addEventListener(el.type === "checkbox" ? "change" : "input", run));
+  $("#reshuffle").addEventListener("click", () => { seed = (Math.random() * 2 ** 32) >>> 0; run(); });
+  $("#swap").addEventListener("click", () => { if (!out.value) return; inp.value = out.value; run(); inp.focus(); });
+  $("#sample").addEventListener("click", () => {
+    inp.value = "the lord of the rings\nXMLHttpRequest\nuser_id\nsome-thing\nhello world\nitem 10\nitem 2\nuser_id\n  HTTP2 response code  \n";
+    run();
+  });
+  run();
+})();
+</script>
+</body>
+</html>

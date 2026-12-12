@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#07080f">
+<title>Generate. — UUIDs, passwords and more</title>
+<meta name="description" content="Generate UUID v4 and v7, ULIDs, strong passwords and passphrases, random tokens and Nano IDs, using your browser's secure random numbers. Nothing is sent anywhere.">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<link rel="stylesheet" href="kit.css">
+<style>
+  .bar + .bar { margin-top: 10px; }
+  .field input[type="range"] { padding: 0; border: 0; background: none; accent-color: var(--c); width: clamp(120px, 30vw, 240px); }
+  .panes.one textarea.code { height: 300px; min-height: 160px; }
+  @media (max-width: 899px) { .panes.one textarea.code { height: 240px; } }
+  .meter { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
+  .track { flex: 1 1 200px; max-width: 420px; height: 8px; border-radius: 100px; background: var(--line); overflow: hidden; }
+  .track i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--red); transition: width 0.25s var(--ease), background 0.25s; }
+  #mtext { font-size: 0.9rem; color: var(--muted); }
+  #mtext b { color: var(--ink); }
+  .sec { margin-top: 34px; color: var(--muted); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+  .decode { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
+  .decode input { flex: 1 1 300px; font-family: var(--mono); }
+  #dec-out { font-size: 0.9rem; }
+  .note code { font-family: var(--mono); font-size: 0.92em; color: var(--ink); }
+</style>
+</head>
+<body style="--c: var(--gold)">
+<div class="wrap">
+  <div class="top"><a class="back" href="../work.html">&larr; Work.</a><span class="priv">Runs in your browser</span></div>
+  <h1>Generate<span>.</span></h1>
+  <p class="sub">UUIDs, ULIDs, passwords, passphrases and random tokens, from your browser's secure random numbers.</p>
+
+  <div class="bar">
+    <div class="seg" id="kind" role="group" aria-label="What to make">
+      <button data-v="v4">UUID v4</button>
+      <button data-v="v7">UUID v7</button>
+      <button data-v="ulid">ULID</button>
+      <button data-v="pw">Password</button>
+      <button data-v="tok">Token</button>
+      <button data-v="nano">Nano ID</button>
+    </div>
+  </div>
+
+  <!-- options: each shows for the kinds in its data-kind -->
+  <div class="bar">
+    <label class="field">How many <input type="number" id="count" min="1" max="1000" value="5" inputmode="numeric"></label>
+    <label class="opt" data-kind="v4 v7"><input type="checkbox" id="u-up"> Uppercase</label>
+    <label class="opt" data-kind="v4 v7"><input type="checkbox" id="u-nohy"> No hyphens</label>
+    <label class="opt" data-kind="v4 v7"><input type="checkbox" id="u-brace"> {Braces}</label>
+    <label class="opt" data-kind="ulid"><input type="checkbox" id="ulid-lower"> Lowercase</label>
+    <div class="seg" id="pwmode" data-kind="pw" role="group" aria-label="Password or passphrase">
+      <button data-v="chars">Characters</button>
+      <button data-v="words">Passphrase</button>
+    </div>
+    <label class="field" data-kind="tok">Alphabet
+      <select id="t-alpha"><option value="hex">Hex</option><option value="b64u">Base64URL</option><option value="alnum">Letters &amp; digits</option></select>
+    </label>
+    <label class="field" data-kind="tok">Length <input type="number" id="t-len" min="1" max="4096" value="32" inputmode="numeric">
+      <select id="t-unit"><option value="bytes">bytes</option><option value="chars">characters</option></select>
+    </label>
+    <label class="field" data-kind="nano">Size <input type="number" id="n-size" min="2" max="256" value="21" inputmode="numeric"></label>
+  </div>
+  <div class="bar" data-kind="pw" data-pw="chars">
+    <label class="field">Length <input type="range" id="pw-range" min="8" max="128" value="20" aria-label="Length slider"><input type="number" id="pw-len" min="8" max="128" value="20" inputmode="numeric" aria-label="Length"></label>
+  </div>
+  <div class="bar" data-kind="pw" data-pw="chars">
+    <label class="opt"><input type="checkbox" id="pw-upper" checked> A–Z</label>
+    <label class="opt"><input type="checkbox" id="pw-lower" checked> a–z</label>
+    <label class="opt"><input type="checkbox" id="pw-digits" checked> 0–9</label>
+    <label class="opt"><input type="checkbox" id="pw-symbols" checked> Symbols</label>
+    <label class="opt"><input type="checkbox" id="pw-look"> No look-alikes (I l 1 O 0)</label>
+    <label class="opt"><input type="checkbox" id="pw-req" checked> At least one of each</label>
+  </div>
+  <div class="bar" data-kind="pw" data-pw="words">
+    <label class="field">Words <input type="number" id="w-count" min="3" max="12" value="5" inputmode="numeric"></label>
+    <label class="field">Separator
+      <select id="w-sep"><option value="-">Hyphen -</option><option value=" ">Space</option><option value=".">Dot .</option><option value="_">Underscore _</option><option value="">None</option></select>
+    </label>
+    <label class="opt"><input type="checkbox" id="w-cap"> Capitalise</label>
+    <label class="opt"><input type="checkbox" id="w-num"> Add a digit</label>
+  </div>
+  <div class="meter" data-kind="pw"><div class="track"><i id="mbar"></i></div><span id="mtext"></span></div>
+
+  <div class="panes one">
+    <section class="pane">
+      <div class="pane-head"><span class="name" id="out-name">UUIDs</span>
+        <button class="btn small" id="again">&#8635; Again</button>
+        <button class="btn small" data-download="#out" data-name="generated.txt">Save</button>
+        <button class="btn small go" data-copy="#out">Copy all</button>
+      </div>
+      <textarea class="code" id="out" readonly spellcheck="false" aria-label="Generated values, one per line"></textarea>
+      <div class="pane-foot" id="out-foot"></div>
+    </section>
+  </div>
+  <div class="err" id="err" hidden></div>
+  <p class="note" id="ts" hidden></p>
+  <p class="note">Tap a line to copy just that one.</p>
+
+  <h2 class="sec">Read a timestamp</h2>
+  <div class="decode">
+    <input class="in" id="dec" autocomplete="off" spellcheck="false" placeholder="Paste a UUID v7 or ULID">
+    <span id="dec-out" class="note" style="margin:0"></span>
+  </div>
+  <p class="foot">Nothing you make here leaves this page.</p>
+</div>
+<script src="kit.js"></script>
+<script>
+(() => {
+  const { $, $$, seg, debounce, n, copy, toast } = Kit;
+  const out = $("#out"), err = $("#err");
+
+  /* ---------- randomness: crypto.getRandomValues, never Math.random ---------- */
+  const pool = new Uint32Array(512); let pi = pool.length;
+  const u32 = () => { if (pi >= pool.length) { crypto.getRandomValues(pool); pi = 0; } return pool[pi++]; };
+  // a whole number in [0, n) with no modulo bias: throw away draws from the incomplete top slice
+  const int = (n) => {
+    if (n <= 1) return 0;
+    const limit = 2 ** 32 - (2 ** 32 % n);
+    let x; do x = u32(); while (x >= limit);
+    return x % n;
+  };
+  const rbytes = (k) => { const b = new Uint8Array(k); for (let i = 0; i < k; i += 65536) crypto.getRandomValues(b.subarray(i, i + 65536)); return b; };
+  const pick = (alphabet, len) => { let s = ""; for (let i = 0; i < len; i++) s += alphabet[int(alphabet.length)]; return s; };
+  const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  // a number field's value, kept within its range (empty or junk gives the default)
+  const clamp = (v, lo, hi, d) => (String(v).trim() === "" || !isFinite(+v)) ? d : Math.min(hi, Math.max(lo, Math.round(+v)));
+
+  /* ---------- UUIDs ---------- */
+  const fmtUuid = (b) => {
+    let h = hex(b);
+    if (!$("#u-nohy").checked) h = `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+    if ($("#u-up").checked) h = h.toUpperCase();
+    return $("#u-brace").checked ? `{${h}}` : h;
+  };
+  const uuid4 = () => {
+    const b = rbytes(16);
+    b[6] = (b[6] & 0x0f) | 0x40;   // version 4
+    b[8] = (b[8] & 0x3f) | 0x80;   // variant 10xx (RFC 9562)
+    return b;
+  };
+  // v7 (RFC 9562): 48-bit Unix ms, big-endian | ver 7 + 12 bits | variant 10 + 62 random bits.
+  // The 12 bits after the version are a counter within the same millisecond (the RFC's "method 1"),
+  // so a batch made in one millisecond still sorts in the order it was made.
+  let v7ms = -1, v7ctr = 0;
+  const uuid7 = () => {
+    let ms = Date.now();
+    if (ms <= v7ms) { ms = v7ms; if (++v7ctr > 0xfff) { ms++; v7ctr = int(0x800); } }
+    else v7ctr = int(0x800);           // start low, leaving room to count up
+    v7ms = ms;
+    const b = rbytes(16);
+    for (let i = 5, t = ms; i >= 0; i--, t = Math.floor(t / 256)) b[i] = t % 256;
+    b[6] = 0x70 | (v7ctr >> 8); b[7] = v7ctr & 0xff;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    return b;
+  };
+
+  /* ---------- ULID: 10 chars of ms time + 16 of randomness, Crockford base32 ---------- */
+  const B32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+  let ulMs = -1, ulRand = null;
+  const ulid = () => {
+    let ms = Date.now();
+    if (ms <= ulMs && ulRand) {       // same millisecond: add one to the random part, so they stay in order
+      ms = ulMs;
+      let i = 15; while (i >= 0 && ulRand[i] === 31) ulRand[i--] = 0;
+      if (i < 0) { ms++; ulRand = Array.from(rbytes(16), (x) => x & 31); } else ulRand[i]++;
+    } else ulRand = Array.from(rbytes(16), (x) => x & 31);   // 32 divides 256, so & 31 is unbiased
+    ulMs = ms;
+    let t = ms, time = "";
+    for (let i = 0; i < 10; i++) { time = B32[t % 32] + time; t = Math.floor(t / 32); }
+    const s = time + ulRand.map((x) => B32[x]).join("");
+    return $("#ulid-lower").checked ? s.toLowerCase() : s;
+  };
+
+  /* ---------- passwords ---------- */
+  const SETS = { upper: "ABCDEFGHIJKLMNOPQRSTUVWXYZ", lower: "abcdefghijklmnopqrstuvwxyz", digits: "0123456789", symbols: "!@#$%^&*()-_=+[]{};:,.<>?/~" };
+  const chosenSets = () => Object.keys(SETS).filter((k) => $("#pw-" + k).checked).map((k) => $("#pw-look").checked ? SETS[k].replace(/[Il1O0]/g, "") : SETS[k]);
+  const password = (len, sets, need) => {
+    const all = sets.join("");
+    // "at least one of each": draw whole passwords and keep the first that has one of each (no bias towards any position)
+    for (let tries = 0; tries < 10000; tries++) {
+      const p = pick(all, len);
+      if (!need || sets.every((s) => [...p].some((c) => s.includes(c)))) return p;
+    }
+    throw new Error("Couldn't meet every rule: try a longer length");
+  };
+  const WORDS = (
+    "able acid acorn actor adult after again agent alarm album alert alien alley amber angle ankle apple apron arena arrow " +
+    "atlas atom attic audio aunt autumn awake award axis bacon badge bagel baker balm banjo barn basil basin batch beach " +
+    "beard beast bee begin bell belt bench berry bike bird bison black blade blank blaze blend blink bliss block bloom " +
+    "blue blunt board boat body bolt bone bonus book boot booth boss bowl box brain brake brass brave bread brick " +
+    "bride brief brisk broom brown brush bubble bucket buddy bugle build bulb bunch bunny burst bush butter cabin cable cactus " +
+    "cake calm camel camp canal candy canoe cape card cargo carol carpet carrot cart case cash castle cat cedar chair " +
+    "chalk charm chart chase cheek cheese chef cherry chess chest chick chief chili chip choir chord cider cinema circle city " +
+    "civic clam clap claw clay clerk cliff climb clock cloud clown club coach coast cobra cocoa coin comet coral cord " +
+    "corn cotton couch count cove cover cowboy crab craft crane crate crayon cream creek crest crisp crow crown cube cup " +
+    "curl curry curve cycle daisy dance dawn deer delta denim depot desk dial diary dime diner dock dog dome donut " +
+    "door dove dozen draft dragon drama dream dress drift drill drum duck dune dusk dust eagle earth easel echo edge " +
+    "elbow elder elf elk ember enjoy entry epic equal essay event exam exit fable fact fair fairy falcon fame fancy " +
+    "farm feast fence ferry fever fibre field fig film final finch fire firm fish flag flame flash fleet flint float " +
+    "flock flood floor flour flute foam focus fog folk font forest fork fort forum fossil fox frame fresh frog frost " +
+    "fruit fudge fuel funny fur gala galaxy game garden garlic gate gauge gecko gem genie ghost giant gift ginger glad " +
+    "glass globe glove glow glue goat gold golf goose gourd grain grape graph grass gravy green grid grill grin group " +
+    "grove guard guest guide guitar gull habit hall halo ham hammer hand happy harp hat hawk hazel heart hedge helmet " +
+    "hero hike hill hinge hippo hobby holly honey hood hook hope horn horse host hotel house hut icon igloo image " +
+    "inch ink inlet iron island ivory ivy jacket jade jam jar jazz jeans jelly jewel jog joke judge juice jump " +
+    "jungle kale kayak kettle key kid king kite kiwi knee knife knot koala label lace ladder lake lamb lamp lane " +
+    "laser latch lava lawn layer leaf ledge lemon lens level lilac lily lime linen lion llama lobby lodge logic lotus " +
+    "lucky lunar lunch lyric magic magnet maple marble march market mask meadow medal melon menu merit metal metre mild milk " +
+    "mint mirror mist moat model money monkey moose moss motor mouse mud mug mural music nail name navy nest net " +
+    "nickel night noble noodle north note novel nut oak oasis ocean olive omega onion opal open opera orange orbit orchid " +
+    "otter oval oven owl oxen paddle page paint palm panda panel paper parade park parrot party pasta patch path peach " +
+    "peak pear pearl pecan pedal pen pencil pepper piano pickle pie pilot pine pipe pixel pizza plain plane plant plate " +
+    "plaza plum poem poet polar pond pony pool poppy porch port pot potato puppy puzzle quail queen quest quick quiet " +
+    "quilt quiz rabbit radar radio raft rain ramp ranch raven razor ready recipe reef relay remote ribbon rice ridge ring " +
+    "river road robin robot rocket rose rover royal ruby rug ruler rumble salad salmon salt sand satin sauce scale scarf " +
+    "scout seal season seed shade shark sheep shelf shell ship shirt shoe shore silk silver sketch ski sky sled slope " +
+    "smile snack snail snake snow soap sock sofa solar sonic soup spark spice spoon spring spruce squid stamp star steam " +
+    "stem stone stool storm story stove straw stream sugar suit summer sun swan sweet swing table taco tail tango tank " +
+    "tea teal tent thumb tide tiger timber toast token tomato tooth torch tower toy track trail train tree trout truck " +
+    "tulip tuna tunnel turkey turtle tuxedo twig uncle unit urban valley van vapour vase velvet verse vest video violet violin " +
+    "vivid voice volt wagon walnut walrus wand water wave wax whale wheat wheel whisk willow wind window wing winter wizard " +
+    "wolf wood wool world yacht yard yarn yeti yoga yolk zebra zero zest zigzag zinc zone zoom"
+  ).trim().split(" ");
+  const passphrase = () => {
+    const k = clamp($("#w-count").value, 3, 12, 5), cap = $("#w-cap").checked;
+    const w = Array.from({ length: k }, () => { const x = WORDS[int(WORDS.length)]; return cap ? x[0].toUpperCase() + x.slice(1) : x; });
+    if ($("#w-num").checked) { const i = int(k); w[i] += int(10); }
+    return w.join($("#w-sep").value);
+  };
+
+  /* ---------- tokens and Nano IDs ---------- */
+  const ALNUM = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  const URLSAFE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  const b64u = (b) => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const tokenSpec = () => {
+    const a = $("#t-alpha").value, unit = $("#t-unit").value, len = clamp($("#t-len").value, 1, 4096, 32);
+    if (unit === "bytes") {
+      if (a === "hex") return { make: () => hex(rbytes(len)), bits: len * 8, chars: len * 2 };
+      if (a === "b64u") return { make: () => b64u(rbytes(len)), bits: len * 8, chars: Math.ceil(len * 4 / 3) };
+      const c = Math.ceil((len * 8) / Math.log2(62));     // enough letters and digits to hold as much randomness as len bytes
+      return { make: () => pick(ALNUM, c), bits: c * Math.log2(62), chars: c };
+    }
+    const alpha = a === "hex" ? "0123456789abcdef" : a === "b64u" ? URLSAFE : ALNUM;
+    return { make: () => pick(alpha, len), bits: len * Math.log2(alpha.length), chars: len };
+  };
+
+  /* ---------- strength ---------- */
+  const strength = (bits) => bits < 45 ? ["Weak", "var(--red)"] : bits < 64 ? ["OK", "var(--orange)"] : bits < 100 ? ["Strong", "var(--turf)"] : ["Very strong", "var(--cyan)"];
+  const meter = (bits, how) => {
+    const [label, col] = strength(bits);
+    $("#mbar").style.width = Math.min(100, (bits / 128) * 100) + "%"; $("#mbar").style.background = col;
+    $("#mtext").innerHTML = `<b style="color:${col}">${label}</b> · about ${Math.floor(bits)} bits of entropy · ${how}`;
+  };
+
+  /* ---------- timestamps inside v7 and ULID ---------- */
+  const tsOf = (s) => {
+    const t = s.trim().replace(/^\{|\}$/g, "");
+    const h = t.replace(/-/g, "");
+    if (/^[0-9a-f]{32}$/i.test(h)) {
+      if (h[12] !== "7") return { err: `That's a version ${parseInt(h[12], 16)} UUID: only v7 has a timestamp to read here` };
+      return { ms: parseInt(h.slice(0, 12), 16), what: "UUID v7" };
+    }
+    const u = t.toUpperCase().replace(/[IL]/g, "1").replace(/O/g, "0");   // Crockford reads I/L as 1, O as 0
+    if (/^[0-9A-HJKMNP-TV-Z]{26}$/.test(u)) {
+      if (u[0] > "7") return { err: "That ULID's time is out of range (it must start 0–7)" };
+      let ms = 0; for (const c of u.slice(0, 10)) ms = ms * 32 + B32.indexOf(c);
+      return { ms, what: "ULID" };
+    }
+    return { err: "Not a UUID v7 or ULID" };
+  };
+  const tsText = (r) => `${r.what} made ${new Date(r.ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "long" })} · ${new Date(r.ms).toISOString()} · ${r.ms} ms`;
+
+  /* ---------- make some ---------- */
+  const NAMES = { v4: ["UUID v4", "UUIDs"], v7: ["UUID v7", "UUIDs"], ulid: ["ULID", "ULIDs"], pw: ["password", "passwords"], tok: ["token", "tokens"], nano: ["Nano ID", "Nano IDs"] };
+  const run = () => {
+    const kind = kindSeg.get(), pwm = pwSeg.get();
+    $$("[data-kind]").forEach((el) => { el.hidden = !el.dataset.kind.split(" ").includes(kind) || (el.dataset.pw && el.dataset.pw !== pwm); });
+    err.hidden = true; $("#ts").hidden = true;
+    const count = clamp($("#count").value, 1, 1000, 5);
+    let make, info = "";
+    try {
+      if (kind === "v4") { make = () => fmtUuid(uuid4()); info = "122 random bits each"; }
+      else if (kind === "v7") { make = () => fmtUuid(uuid7()); info = "48-bit time + 74 random bits · sorts by time"; }
+      else if (kind === "ulid") { make = ulid; info = "48-bit time + 80 random bits · sorts by time"; }
+      else if (kind === "nano") { const size = clamp($("#n-size").value, 2, 256, 21); make = () => pick(URLSAFE, size); info = `${size} chars · ${Math.round(size * 6)} random bits each`; }
+      else if (kind === "tok") { const t = tokenSpec(); make = t.make; info = `${n(t.chars, "char")} · ${Math.floor(t.bits)} random bits each`; }
+      else if (pwm === "words") {
+        make = passphrase;
+        const k = clamp($("#w-count").value, 3, 12, 5), bits = k * Math.log2(WORDS.length) + ($("#w-num").checked ? Math.log2(10 * k) : 0);
+        meter(bits, `${n(k, "word")} from a list of ${WORDS.length}`); info = n(k, "word") + " each";
+      } else {
+        const len = clamp($("#pw-len").value, 8, 128, 20), sets = chosenSets();
+        if (!sets.length) throw new Error("Pick at least one kind of character");
+        const need = $("#pw-req").checked;
+        if (need && len < sets.length) throw new Error(`${len} characters can't hold one of each of ${sets.length} sets`);
+        const all = sets.join("");
+        make = () => password(len, sets, need);
+        meter(len * Math.log2(all.length), `${len} from ${all.length} characters`); info = `${len} chars each`;
+      }
+      const list = Array.from({ length: count }, make);
+      out.value = list.join("\n");
+      $("#out-name").textContent = count === 1 ? NAMES[kind][0] : NAMES[kind][1];
+      $("#out-foot").textContent = `${n(count, NAMES[kind][0], NAMES[kind][1])} · ${info}`;
+      if (kind === "v7" || kind === "ulid") { $("#ts").textContent = "The first one's time: " + tsText(tsOf(list[0])); $("#ts").hidden = false; }
+    } catch (e) {
+      out.value = ""; $("#out-foot").textContent = ""; err.textContent = e.message; err.hidden = false;
+    }
+  };
+
+  const kindSeg = seg($("#kind"), run, "v4");
+  const pwSeg = seg($("#pwmode"), run, "chars");
+  $("#again").addEventListener("click", run);
+  // keep the slider and the number in step
+  $("#pw-range").addEventListener("input", () => { $("#pw-len").value = $("#pw-range").value; run(); });
+  $("#pw-len").addEventListener("input", debounce(() => { const v = clamp($("#pw-len").value, 8, 128, 20); $("#pw-range").value = v; run(); }, 250));
+  $("#pw-len").addEventListener("change", () => { $("#pw-len").value = clamp($("#pw-len").value, 8, 128, 20); });
+  $$("#count, #t-len, #n-size, #w-count").forEach((el) => {
+    el.addEventListener("input", debounce(run, 250));
+    el.addEventListener("change", () => { el.value = clamp(el.value, +el.min, +el.max, +el.defaultValue); });
+  });
+  $$("input[type=checkbox], select").forEach((el) => el.addEventListener("change", run));
+
+  // tap a line to copy it (only when nothing is selected, so dragging to select still works)
+  out.addEventListener("click", () => {
+    if (out.selectionStart !== out.selectionEnd || !out.value) return;
+    const v = out.value, p = out.selectionStart;
+    const s = v.lastIndexOf("\n", p - 1) + 1, e = v.indexOf("\n", p) < 0 ? v.length : v.indexOf("\n", p);
+    if (s === e) return;
+    out.setSelectionRange(s, e);
+    copy(v.slice(s, e), `Copied line ${v.slice(0, s).split("\n").length}`);
+  });
+
+  $("#dec").addEventListener("input", () => {
+    const v = $("#dec").value, o = $("#dec-out");
+    if (!v.trim()) { o.textContent = ""; o.className = "note"; return; }
+    const r = tsOf(v);
+    o.className = r.err ? "note" : "ok"; o.style.margin = "0";
+    o.textContent = r.err || tsText(r);
+  });
+
+  if (!window.crypto || !crypto.getRandomValues) { err.textContent = "This browser has no secure random numbers, so nothing can be made here."; err.hidden = false; return; }
+  run();
+})();
+</script>
+</body>
+</html>

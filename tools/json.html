@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#07080f">
+<title>JSON. — format, minify, escape</title>
+<meta name="description" content="Format, minify and validate JSON, sort its keys, or escape it into a string and back. Runs in your browser; nothing is sent anywhere.">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<link rel="stylesheet" href="kit.css">
+</head>
+<body style="--c: var(--gold)">
+<div class="wrap">
+  <div class="top"><a class="back" href="../work.html">&larr; Work.</a><span class="priv">Runs in your browser</span></div>
+  <h1>JSON<span>.</span></h1>
+  <p class="sub">Format, minify and validate. Escape it into a string for code or a config, or unescape a string back into JSON.</p>
+
+  <div class="bar">
+    <div class="seg" id="mode" role="group" aria-label="What to do">
+      <button data-v="format">Format</button>
+      <button data-v="minify">Minify</button>
+      <button data-v="escape">Escape to string</button>
+      <button data-v="unescape">Unescape string</button>
+    </div>
+    <label class="field" id="indent-f">Indent
+      <select id="indent"><option value="2">2 spaces</option><option value="4">4 spaces</option><option value="tab">Tab</option></select>
+    </label>
+    <label class="opt"><input type="checkbox" id="sort"> Sort keys</label>
+  </div>
+
+  <div class="panes two">
+    <section class="pane">
+      <div class="pane-head"><span class="name">Input</span>
+        <button class="btn small" id="sample">Sample</button>
+        <button class="btn small" data-paste="#in">Paste</button>
+        <button class="btn small" data-clear="#in">Clear</button>
+      </div>
+      <textarea class="code" id="in" spellcheck="false" autocomplete="off" placeholder='Paste JSON here, e.g. {"hello": "world"}'></textarea>
+      <div class="pane-foot" id="in-foot"></div>
+    </section>
+    <section class="pane">
+      <div class="pane-head"><span class="name" id="out-name">Formatted</span>
+        <button class="btn small" id="swap" title="Use the output as the input">&#8644; Use as input</button>
+        <button class="btn small" data-download="#out" data-name="data.json" data-type="application/json">Save</button>
+        <button class="btn small go" data-copy="#out">Copy</button>
+      </div>
+      <textarea class="code" id="out" readonly spellcheck="false" placeholder="The result shows here as you type"></textarea>
+      <div class="pane-foot" id="out-foot"></div>
+    </section>
+  </div>
+  <div class="err" id="err" hidden></div>
+  <p class="foot">Nothing you paste leaves this page.</p>
+</div>
+<script src="kit.js"></script>
+<script>
+(() => {
+  const { $, seg, bytes, fmtBytes, debounce, n } = Kit;
+  const inp = $("#in"), out = $("#out"), err = $("#err");
+
+  // where in the text a JSON.parse error is: line and column, from the position the browser reports
+  // Browsers word (and place) their errors differently, so find the spot ourselves:
+  // a strict little scanner that stops at the first thing JSON doesn't allow.
+  const scan = (t) => {
+    let i = 0;
+    const fail = (msg) => { throw { pos: i, msg }; };
+    const ws = () => { while (i < t.length && " \t\n\r".includes(t[i])) i++; };
+    const what = () => i >= t.length ? "the end" : JSON.stringify(t[i]);
+    const value = () => {
+      ws(); const c = t[i];
+      if (c === "{") { i++; ws(); if (t[i] === "}") return i++; for (;;) { ws(); if (t[i] !== '"') fail(t[i] === "}" ? "Trailing comma before }" : "Expected a \"key\", found " + what()); str(); ws(); if (t[i] !== ":") fail("Expected : after the key, found " + what()); i++; value(); ws(); if (t[i] === ",") { i++; continue; } if (t[i] === "}") return i++; fail("Expected , or } but found " + what()); } }
+      if (c === "[") { i++; ws(); if (t[i] === "]") return i++; for (;;) { ws(); if (t[i] === "]") fail("Trailing comma before ]"); value(); ws(); if (t[i] === ",") { i++; continue; } if (t[i] === "]") return i++; fail("Expected , or ] but found " + what()); } }
+      if (c === '"') return str();
+      if (c === "'") fail("Strings need double quotes, not single");
+      const m = t.slice(i).match(/^(-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?|true|false|null)/);
+      if (m) { i += m[0].length; return; }
+      fail(i >= t.length ? "Unexpected end of input" : "Unexpected " + what());
+    };
+    const str = () => { i++; while (i < t.length && t[i] !== '"') { if (t[i] === "\\") { i++; if (!'"\\/bfnrtu'.includes(t[i])) fail("Bad escape \\" + (t[i] || "")); if (t[i] === "u" && !/^[0-9a-fA-F]{4}$/.test(t.slice(i + 1, i + 5))) fail("Bad \\u escape"); } else if (t[i] < " ") fail("Control character inside a string (newline?)"); i++; } if (i >= t.length) fail("Unclosed string"); i++; };
+    value(); ws(); if (i < t.length) fail("Extra text after the JSON: " + what());
+    return null;
+  };
+  const where = (text, e) => {
+    let r = null; try { scan(text); } catch (x) { r = x; }
+    if (!r || r.pos == null) return { msg: e.message };
+    const pos = Math.min(r.pos, text.length), before = text.slice(0, pos), line = before.split("\n").length, col = pos - before.lastIndexOf("\n");
+    return { msg: r.msg, line, col, pos, src: text.split("\n")[line - 1] || "" };
+  };
+  const sortKeys = (v) => Array.isArray(v) ? v.map(sortKeys) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort((a, b) => a.localeCompare(b)).map((k) => [k, sortKeys(v[k])])) : v;
+  const stats = (v) => { let keys = 0, depth = 0; const walk = (x, d) => { depth = Math.max(depth, d); if (x && typeof x === "object") for (const k in x) { if (!Array.isArray(x)) keys++; walk(x[k], d + 1); } }; walk(v, 0); return { keys, depth }; };
+
+  const names = { format: "Formatted", minify: "Minified", escape: "As a string", unescape: "Unescaped" };
+  const showErr = (text, e, prefix = "Not valid JSON") => {
+    const w = where(text, e);
+    err.textContent = w.line ? `${prefix} — line ${w.line}, column ${w.col}: ${w.msg}\n${w.src}\n${" ".repeat(Math.max(0, w.col - 1))}^` : `${prefix}: ${w.msg}`;
+    err.hidden = false;
+    if (w.pos != null && document.activeElement !== inp) inp.setSelectionRange(w.pos, w.pos + 1);
+  };
+
+  const run = () => {
+    const text = inp.value, mode = modeSeg.get();
+    err.hidden = true;
+    $("#in-foot").textContent = text ? `${n(text.split("\n").length, "line")} · ${fmtBytes(bytes(text))}` : "";
+    $("#out-name").textContent = names[mode];
+    $("#indent-f").hidden = mode !== "format" && mode !== "unescape";
+    $("#sort").parentElement.hidden = mode === "escape";
+    if (!text.trim()) { out.value = ""; $("#out-foot").textContent = ""; return; }
+    const ind = $("#indent").value === "tab" ? "\t" : +$("#indent").value;
+    let result = "", info = "";
+    try {
+      if (mode === "unescape") {
+        // a JSON string literal (with or without its quotes) back to its text; if that text is JSON, tidy it too
+        let t = text.trim();
+        if (!/^".*"$/s.test(t)) t = '"' + t + '"';
+        let s;
+        try { s = JSON.parse(t); } catch (e) { return showErr(t, e, "Not a valid escaped string"), (out.value = ""); }
+        if (typeof s !== "string") throw new Error("That isn't a string");
+        try { const v = JSON.parse(s); result = JSON.stringify($("#sort").checked ? sortKeys(v) : v, null, ind); info = "it was JSON, so it's formatted too"; }
+        catch (_) { result = s; info = "plain text"; }
+      } else {
+        const v = JSON.parse(text), vv = $("#sort").checked ? sortKeys(v) : v;
+        if (mode === "format") result = JSON.stringify(vv, null, ind);
+        else if (mode === "minify") result = JSON.stringify(vv);
+        else result = JSON.stringify(JSON.stringify(vv));
+        const st = stats(v); info = `valid ✓ · ${n(st.keys, "key")} · ${st.depth} deep`;
+      }
+    } catch (e) { out.value = ""; $("#out-foot").textContent = ""; return showErr(text, e); }
+    out.value = result;
+    $("#out-foot").innerHTML = "";
+    const a = document.createElement("span"); a.className = info.startsWith("valid") ? "ok" : ""; a.textContent = info;
+    const b = document.createElement("span"); b.textContent = `${n(result.split("\n").length, "line")} · ${fmtBytes(bytes(result))}`;
+    $("#out-foot").append(a, b);
+  };
+
+  const modeSeg = seg($("#mode"), run, "format");
+  inp.addEventListener("input", debounce(run, 150));
+  $("#indent").addEventListener("change", run);
+  $("#sort").addEventListener("change", run);
+  $("#swap").addEventListener("click", () => { if (!out.value) return; inp.value = out.value; if (modeSeg.get() === "escape") modeSeg.set("unescape"); else run(); inp.focus(); });
+  $("#sample").addEventListener("click", () => {
+    inp.value = '{"name":"Putt.","holes":18,"players":[{"name":"Ava","scores":[2,3,1]},{"name":"Sam","scores":[4,2,2]}],"live":true,"venue":null,"emoji":"⛳"}';
+    run();
+  });
+  run();
+})();
+</script>
+</body>
+</html>

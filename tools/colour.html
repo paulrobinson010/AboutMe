@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#07080f">
+<title>Colour. — convert colours and check contrast</title>
+<meta name="description" content="Convert any CSS colour between hex, RGB, HSL, HWB, OKLCH and CMYK, find the nearest named colour, check WCAG contrast and get tints and shades. Runs in your browser; nothing is sent anywhere.">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<link rel="stylesheet" href="kit.css">
+<style>
+  .sec { margin-top: 28px; color: var(--muted); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+  #in { flex: 1 1 160px; font-family: var(--mono); }
+  #pick { flex: none; width: 52px; height: 40px; padding: 0; border-radius: 10px; border: 1px solid var(--line-2); background: var(--panel); cursor: pointer; }
+  #pick::-webkit-color-swatch-wrapper { padding: 4px; }
+  #pick::-webkit-color-swatch { border: 0; border-radius: 6px; }
+  #pick::-moz-color-swatch { border: 0; border-radius: 6px; }
+  .stale { opacity: 0.4; transition: opacity 0.15s; }
+  .kv .row > code small { color: var(--faint); font-family: "Space Grotesk", system-ui, sans-serif; font-size: 0.8rem; margin-left: 8px; white-space: nowrap; }
+
+  /* a checkerboard shows through anything see-through */
+  .checks { background: repeating-conic-gradient(#3a3d4a 0 25%, #23252f 0 50%) 0 0 / 22px 22px; }
+  .swatch { position: relative; min-height: 230px; height: 100%; border-radius: 14px; border: 1px solid var(--line); overflow: hidden; }
+  .swatch .fill { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; padding: 16px 18px; transition: background-color 0.15s; }
+  .swatch b { font-family: var(--mono); font-size: clamp(1.3rem, 5vw, 1.9rem); letter-spacing: 0.02em; }
+  .swatch span { font-size: 0.9rem; opacity: 0.8; }
+  .panes.two { align-items: stretch; }
+  .panes .kv { margin-top: 0; }
+
+  /* tints and shades */
+  .strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)); gap: 6px; margin-top: 10px; }
+  .strip button { height: 64px; border-radius: 10px; border: 1px solid var(--line); display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px; font-family: var(--mono); font-size: 11px; transition: transform 0.1s; }
+  .strip button:hover { transform: translateY(-2px); }
+  .strip button.me { outline: 2px solid var(--ink); outline-offset: 2px; }
+  @media (max-width: 640px) {   /* one unbroken strip on a phone; the toast says which hex was copied */
+    .strip { grid-template-columns: repeat(11, 1fr); gap: 3px; }
+    .strip button { height: 52px; font-size: 0; border-radius: 7px; }
+  }
+
+  /* contrast cards */
+  .cards { display: grid; gap: 14px; margin-top: 10px; }
+  @media (min-width: 900px) { .cards { grid-template-columns: 1fr 1fr; } }
+  .cbody { padding: 12px 14px 14px; display: grid; gap: 12px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .pair label { display: grid; gap: 4px; color: var(--muted); font-size: 0.82rem; }
+  .pair input { width: 100%; font-family: var(--mono); }
+  .pair input[aria-invalid="true"] { border-color: var(--red); }
+  .score { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+  .ratio { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ratio b { font-weight: 700; font-size: 2.6rem; line-height: 1; letter-spacing: -0.02em; }
+  .ratio span { color: var(--muted); font-size: 1.1rem; margin-left: 2px; }
+  .badges { flex: 1; min-width: 240px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .badge { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; padding: 5px 10px; border-radius: 9px; border: 1px solid; font-size: 0.82rem; }
+  .badge i { font-style: normal; color: var(--muted); }
+  .badge.pass { border-color: rgba(57, 255, 136, 0.45); background: rgba(57, 255, 136, 0.07); color: var(--turf); }
+  .badge.fail { border-color: rgba(255, 90, 106, 0.4); background: rgba(255, 90, 106, 0.07); color: #ff8a96; }
+  .preview { border-radius: 12px; border: 1px solid var(--line); padding: 14px 16px; display: grid; gap: 6px; }
+  .preview .big { font-size: 24px; font-weight: 700; line-height: 1.2; }
+  .preview p { font-size: 16px; }
+  .cbody .err { margin-top: 0; }
+</style>
+</head>
+<body style="--c: var(--pink)">
+<div class="wrap">
+  <div class="top"><a class="back" href="../work.html">&larr; Work.</a><span class="priv">Runs in your browser</span></div>
+  <h1>Colour<span>.</span></h1>
+  <p class="sub">Convert colours and check contrast. Type any CSS colour — hex, rgb(), hsl(), hwb(), a name — or pick one.</p>
+
+  <div class="bar">
+    <input class="in" id="in" value="#ff4fd8" spellcheck="false" autocomplete="off" aria-label="A colour" placeholder="#ff4fd8, rgb(255 79 216), hsl(313 100% 65%) or hotpink">
+    <input type="color" id="pick" value="#ff4fd8" aria-label="Pick a colour">
+    <button class="btn" data-paste="#in">Paste</button>
+  </div>
+  <p class="note" id="how"></p>
+  <div class="err" id="err" hidden></div>
+
+  <div class="panes two" id="res">
+    <div class="swatch checks"><div class="fill" id="fill"><b id="sw-hex"></b><span id="sw-sub"></span></div></div>
+    <div class="kv" id="out"></div>
+  </div>
+
+  <h2 class="sec">Tints and shades</h2>
+  <div class="strip" id="strip"></div>
+  <p class="note">Even steps in OKLCH lightness, keeping the hue. Tap one to copy it.</p>
+
+  <h2 class="sec">Contrast</h2>
+  <div class="cards">
+    <section class="pane ccard" data-bg="#07080f">
+      <div class="pane-head"><span class="name">On dark</span><button class="btn small" data-reset hidden>Reset</button><button class="btn small" data-swap>&#8644; Swap</button></div>
+      <div class="cbody">
+        <div class="pair">
+          <label>Text <input class="in" data-in="fg" spellcheck="false" autocomplete="off"></label>
+          <label>Background <input class="in" data-in="bg" spellcheck="false" autocomplete="off"></label>
+        </div>
+        <div class="score"><div class="ratio"><b data-ratio>–</b><span>:1</span></div><div class="badges" data-badges></div></div>
+        <div class="preview" data-prev><p class="big">Large text, 24px bold</p><p>Normal text at 16px. The quick brown fox jumps over the lazy dog.</p></div>
+        <div class="err" data-err hidden></div>
+      </div>
+    </section>
+    <section class="pane ccard" data-bg="#ffffff">
+      <div class="pane-head"><span class="name">On light</span><button class="btn small" data-reset hidden>Reset</button><button class="btn small" data-swap>&#8644; Swap</button></div>
+      <div class="cbody">
+        <div class="pair">
+          <label>Text <input class="in" data-in="fg" spellcheck="false" autocomplete="off"></label>
+          <label>Background <input class="in" data-in="bg" spellcheck="false" autocomplete="off"></label>
+        </div>
+        <div class="score"><div class="ratio"><b data-ratio>–</b><span>:1</span></div><div class="badges" data-badges></div></div>
+        <div class="preview" data-prev><p class="big">Large text, 24px bold</p><p>Normal text at 16px. The quick brown fox jumps over the lazy dog.</p></div>
+        <div class="err" data-err hidden></div>
+      </div>
+    </section>
+  </div>
+  <p class="note">WCAG 2 contrast. “Large” means 24px, or 18.66px bold. See-through colours are blended over what's behind them first.</p>
+
+  <p class="foot">Nothing you paste leaves this page.</p>
+</div>
+<script src="kit.js"></script>
+<script>
+(() => {
+  const { $, $$, copy, debounce, esc, n } = Kit;
+  const inp = $("#in"), pick = $("#pick"), err = $("#err"), how = $("#how"), out = $("#out");
+
+  // the 148 CSS named colours
+  const NAMES = ("aliceblue f0f8ff,antiquewhite faebd7,aqua 00ffff,aquamarine 7fffd4,azure f0ffff,beige f5f5dc,bisque ffe4c4,black 000000,blanchedalmond ffebcd,blue 0000ff,"
+    + "blueviolet 8a2be2,brown a52a2a,burlywood deb887,cadetblue 5f9ea0,chartreuse 7fff00,chocolate d2691e,coral ff7f50,cornflowerblue 6495ed,cornsilk fff8dc,crimson dc143c,"
+    + "cyan 00ffff,darkblue 00008b,darkcyan 008b8b,darkgoldenrod b8860b,darkgray a9a9a9,darkgreen 006400,darkgrey a9a9a9,darkkhaki bdb76b,darkmagenta 8b008b,darkolivegreen 556b2f,"
+    + "darkorange ff8c00,darkorchid 9932cc,darkred 8b0000,darksalmon e9967a,darkseagreen 8fbc8f,darkslateblue 483d8b,darkslategray 2f4f4f,darkslategrey 2f4f4f,darkturquoise 00ced1,darkviolet 9400d3,"
+    + "deeppink ff1493,deepskyblue 00bfff,dimgray 696969,dimgrey 696969,dodgerblue 1e90ff,firebrick b22222,floralwhite fffaf0,forestgreen 228b22,fuchsia ff00ff,gainsboro dcdcdc,"
+    + "ghostwhite f8f8ff,gold ffd700,goldenrod daa520,gray 808080,green 008000,greenyellow adff2f,grey 808080,honeydew f0fff0,hotpink ff69b4,indianred cd5c5c,"
+    + "indigo 4b0082,ivory fffff0,khaki f0e68c,lavender e6e6fa,lavenderblush fff0f5,lawngreen 7cfc00,lemonchiffon fffacd,lightblue add8e6,lightcoral f08080,lightcyan e0ffff,"
+    + "lightgoldenrodyellow fafad2,lightgray d3d3d3,lightgreen 90ee90,lightgrey d3d3d3,lightpink ffb6c1,lightsalmon ffa07a,lightseagreen 20b2aa,lightskyblue 87cefa,lightslategray 778899,lightslategrey 778899,"
+    + "lightsteelblue b0c4de,lightyellow ffffe0,lime 00ff00,limegreen 32cd32,linen faf0e6,magenta ff00ff,maroon 800000,mediumaquamarine 66cdaa,mediumblue 0000cd,mediumorchid ba55d3,"
+    + "mediumpurple 9370db,mediumseagreen 3cb371,mediumslateblue 7b68ee,mediumspringgreen 00fa9a,mediumturquoise 48d1cc,mediumvioletred c71585,midnightblue 191970,mintcream f5fffa,mistyrose ffe4e1,moccasin ffe4b5,"
+    + "navajowhite ffdead,navy 000080,oldlace fdf5e6,olive 808000,olivedrab 6b8e23,orange ffa500,orangered ff4500,orchid da70d6,palegoldenrod eee8aa,palegreen 98fb98,"
+    + "paleturquoise afeeee,palevioletred db7093,papayawhip ffefd5,peachpuff ffdab9,peru cd853f,pink ffc0cb,plum dda0dd,powderblue b0e0e6,purple 800080,rebeccapurple 663399,"
+    + "red ff0000,rosybrown bc8f8f,royalblue 4169e1,saddlebrown 8b4513,salmon fa8072,sandybrown f4a460,seagreen 2e8b57,seashell fff5ee,sienna a0522d,silver c0c0c0,"
+    + "skyblue 87ceeb,slateblue 6a5acd,slategray 708090,slategrey 708090,snow fffafa,springgreen 00ff7f,steelblue 4682b4,tan d2b48c,teal 008080,thistle d8bfd8,"
+    + "tomato ff6347,turquoise 40e0d0,violet ee82ee,wheat f5deb3,white ffffff,whitesmoke f5f5f5,yellow ffff00,yellowgreen 9acd32").split(",").map((x) => x.split(" "));
+  const named = new Map(NAMES);
+
+  // ---------- maths ----------
+  const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+  const r1 = (x, d = 1) => String(+x.toFixed(d));                    // round, no trailing zeros
+  const hue = (h) => { h = ((h % 360) + 360) % 360; return +h.toFixed(1) === 360 ? 0 : h; };
+  const hex2 = (x) => Math.round(clamp(x, 0, 255)).toString(16).padStart(2, "0");
+  const hex6 = (c) => "#" + hex2(c.r) + hex2(c.g) + hex2(c.b);
+  const hex8 = (c) => hex6(c) + hex2(c.a * 255);
+  const fromHex = (h) => {
+    if (h.length <= 4) h = [...h].map((x) => x + x).join("");
+    return { r: parseInt(h.slice(0, 2), 16), g: parseInt(h.slice(2, 4), 16), b: parseInt(h.slice(4, 6), 16), a: h.length === 8 ? parseInt(h.slice(6), 16) / 255 : 1 };
+  };
+  const hslRgb = (h, s, l) => {                                       // h in degrees, s and l 0–1 → 0–255
+    const a = s * Math.min(l, 1 - l), f = (k) => { const t = (k + h / 30) % 12; return 255 * (l - a * Math.max(-1, Math.min(t - 3, 9 - t, 1))); };
+    return [f(0), f(8), f(4)];
+  };
+  const toHsl = ({ r, g, b }) => {
+    r /= 255; g /= 255; b /= 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, l = (mx + mn) / 2;
+    let h = 0, s = 0;
+    if (d) { s = d / (1 - Math.abs(2 * l - 1)); h = 60 * (mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4); }
+    return { h: hue(h), s, l, w: mn, k: 1 - mx };
+  };
+  // sRGB ↔ OKLab (Björn Ottosson's matrices)
+  const lin = (c) => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  const gam = (c) => c <= 0.0031308 ? 12.92 * c : 1.055 * Math.sign(c) * Math.abs(c) ** (1 / 2.4) - 0.055;
+  const oklab = ({ r, g, b }) => {
+    r = lin(r / 255); g = lin(g / 255); b = lin(b / 255);
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s];
+  };
+  const fromOklab = (L, a, b) => {                                    // → sRGB 0–1, may be out of range
+    const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (L - 0.0894841775 * a - 1.2914855480 * b) ** 3;
+    return [gam(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s), gam(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s), gam(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s)];
+  };
+  // OKLCH → hex, pulling chroma in until it fits sRGB (so the hue and lightness stay put)
+  const oklchHex = (L, C, H) => {
+    const at = (c) => fromOklab(L, c * Math.cos(H * Math.PI / 180), c * Math.sin(H * Math.PI / 180));
+    const fits = (v) => v.every((x) => x >= -1e-4 && x <= 1 + 1e-4);
+    let rgb = at(C);
+    if (!fits(rgb)) { let lo = 0, hi = C; for (let i = 0; i < 24; i++) { const mid = (lo + hi) / 2; fits(at(mid)) ? lo = mid : hi = mid; } rgb = at(lo); }
+    return hex6({ r: rgb[0] * 255, g: rgb[1] * 255, b: rgb[2] * 255 });
+  };
+  // WCAG 2 relative luminance and contrast; see-through colours are blended first
+  const lum = ({ r, g, b }) => 0.2126 * lin(r / 255) + 0.7152 * lin(g / 255) + 0.0722 * lin(b / 255);
+  const WHITE = { r: 255, g: 255, b: 255, a: 1 };
+  const over = (f, b) => ({ r: f.r * f.a + b.r * (1 - f.a), g: f.g * f.a + b.g * (1 - f.a), b: f.b * f.a + b.b * (1 - f.a), a: 1 });
+  const contrast = (fg, bg) => {
+    const B = bg.a < 1 ? over(bg, WHITE) : bg, F = fg.a < 1 ? over(fg, B) : fg, l1 = lum(F), l2 = lum(B);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  };
+  const shown = (r) => (Math.floor(r * 100 + 1e-9) / 100).toFixed(2);   // never round up into a pass
+
+  // nearest named colour, measured in OKLab; British "grey" spellings, shared colours shown together
+  const NEAR = []; { const seen = new Map(); for (const [nm, hx] of NAMES) { if (nm.includes("gray")) continue; if (seen.has(hx)) seen.get(hx).names.push(nm); else { const e = { names: [nm], hx, lab: oklab(fromHex(hx)) }; seen.set(hx, e); NEAR.push(e); } } }
+  const nearest = (c) => {
+    const p = oklab(c); let best = null, bd = Infinity;
+    for (const e of NEAR) { const d = Math.hypot(p[0] - e.lab[0], p[1] - e.lab[1], p[2] - e.lab[2]); if (d < bd) { bd = d; best = e; } }
+    return { names: best.names, exact: best.hx === hex6(c).slice(1), dE: bd * 100 };
+  };
+  const lev = (a, b) => { const d = [...Array(b.length + 1).keys()]; for (let i = 1; i <= a.length; i++) { let p = d[0]; d[0] = i; for (let j = 1; j <= b.length; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, p + (a[i - 1] !== b[j - 1])); p = t; } } return d[b.length]; };
+
+  // ---------- reading a colour ----------
+  const num = (t, pct) => { const m = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(%?)$/i.exec(t); if (!m) throw `“${t}” isn't a number.`; return m[2] ? +m[1] / 100 * pct : +m[1]; };
+  const angle = (t) => { const m = /^([+-]?(?:\d+\.?\d*|\.\d+))(deg|rad|grad|turn)?$/i.exec(t); if (!m) throw `“${t}” isn't a hue (try a number of degrees).`; const v = +m[1], u = (m[2] || "deg").toLowerCase(); return u === "rad" ? v * 180 / Math.PI : u === "grad" ? v * 0.9 : u === "turn" ? v * 360 : v; };
+  const args = (inner, fn) => {     // "255, 79, 216" or "255 79 216 / 50%" → [three parts, alpha or null]
+    let parts, a = null;
+    if (inner.includes(",")) { parts = inner.split(",").map((s) => s.trim()); if (parts.length === 4) a = parts.pop(); }
+    else { const [main, al, extra] = inner.split("/"); if (extra != null) throw "Only one / allowed, before the alpha."; parts = main.trim().split(/\s+/).filter(Boolean); a = al == null ? null : al.trim(); }
+    if (parts.length !== 3) throw `${fn}() needs three values, plus an optional alpha; found ${parts.length}.`;
+    return [parts, a == null ? 1 : clamp(num(a, 1), 0, 1)];
+  };
+  const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  const parse = (raw) => {
+    const s = raw.trim().toLowerCase().replace(/\s+/g, " ").replace(/;$/, "");
+    if (!s) return null;
+    if (named.has(s)) return { ...fromHex(named.get(s)), how: "A named colour." };
+    if (s === "transparent") return { r: 0, g: 0, b: 0, a: 0, how: "Fully see-through black." };
+    let m;
+    if ((m = /^#?([0-9a-f]+)$/.exec(s))) {
+      const h = m[1];
+      if ([3, 4, 6, 8].includes(h.length)) return { ...fromHex(h), how: `Hex, ${h.length} digits.` };
+      throw `#${h} has ${n(h.length, "hex digit")}; a hex colour needs 3, 4, 6 or 8.`;
+    }
+    if (s[0] === "#") { const bad = [...s.slice(1)].find((c) => !/[0-9a-f]/.test(c)); throw `“${bad}” isn't a hex digit. Hex colours use 0–9 and a–f.`; }
+    if ((m = /^(rgba?|hsla?|hwb)\((.*)\)$/.exec(s))) {
+      const fn = m[1], [p, a] = args(m[2], fn);
+      if (fn[0] === "r") { const [r, g, b] = p.map((x) => clamp(num(x, 255), 0, 255)); return { r, g, b, a, how: "RGB." }; }
+      const h = angle(p[0]), x = clamp(num(p[1], 100), 0, 100) / 100, y = clamp(num(p[2], 100), 0, 100) / 100;
+      if (fn === "hwb") {
+        const sum = x + y, [w, k] = sum > 1 ? [x / sum, y / sum] : [x, y];
+        const [r, g, b] = hslRgb(h, 1, 0.5).map((c) => c * (1 - w - k) + 255 * w);
+        return { r, g, b, a, how: "HWB." };
+      }
+      const [r, g, b] = hslRgb(h, x, y); return { r, g, b, a, how: "HSL." };
+    }
+    if (/^(rgba?|hsla?|hwb)\(/.test(s)) throw "Missing the closing ).";
+    if (/^(currentcolor|inherit|initial|unset|revert|revert-layer)$/.test(s)) throw `“${s}” is a CSS keyword that depends on where it's used, not a colour by itself.`;
+    if (window.CSS && CSS.supports("color", s)) {
+      // lab(), oklch(), color(), color-mix()…: let the browser paint one pixel and read it back
+      ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = "#000"; ctx.fillStyle = s; ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b, al] = ctx.getImageData(0, 0, 1, 1).data;
+      return { r, g, b, a: al / 255, how: "Read by your browser, so rounded to 8-bit sRGB (out-of-gamut colours are clipped)." };
+    }
+    if (/^[a-z]+$/.test(s)) {
+      let best = "", bd = 9; for (const [nm] of NAMES) { const d = lev(s, nm); if (d < bd) { bd = d; best = nm; } }
+      throw `“${s}” isn't a colour name I know.` + (bd <= 3 ? ` Did you mean “${best}”?` : "");
+    }
+    throw `Not a colour I can read: “${raw.trim()}”.\nTry #ff4fd8, rgb(255 79 216), hsl(313 100% 65%) or a name like hotpink.`;
+  };
+  const tryParse = (raw) => { try { return parse(raw); } catch (e) { return { error: String(e) }; } };
+
+  // ---------- showing it ----------
+  let cur = null, vals = [];
+  const textOn = (c) => { const base = over(c, { r: 7, g: 8, b: 15, a: 1 }); return contrast(WHITE, base) >= contrast({ r: 5, g: 7, b: 13, a: 1 }, base) ? "#ffffff" : "#05070d"; };
+  const render = () => {
+    const c = cur, A = c.a < 1 ? ` / ${r1(c.a, 3)}` : "", { h, s, l, w, k } = toHsl(c);
+    const [L, a, b] = oklab(c), C = Math.hypot(a, b), H = hue(Math.atan2(b, a) * 180 / Math.PI);
+    const R = c.r / 255, G = c.g / 255, B = c.b / 255, K = 1 - Math.max(R, G, B), cm = (x) => K >= 1 ? 0 : Math.round((1 - x - K) / (1 - K) * 100);
+    const nn = nearest(c);
+    const rows = [
+      ["HEX", hex6(c), c.a < 1 ? "alpha dropped" : ""],
+      ["HEX + alpha", hex8(c)],
+      ["RGB", `rgb(${Math.round(c.r)} ${Math.round(c.g)} ${Math.round(c.b)}${A})`],
+      ["HSL", `hsl(${r1(h)} ${r1(s * 100)}% ${r1(l * 100)}%${A})`],
+      ["HWB", `hwb(${r1(h)} ${r1(w * 100)}% ${r1(k * 100)}%${A})`],
+      ["OKLCH", `oklch(${r1(L * 100, 1)}% ${r1(C, 3)} ${C < 0.0005 ? 0 : r1(H)}${A})`],
+      ["CMYK", `cmyk(${cm(R)}% ${cm(G)}% ${cm(B)}% ${Math.round(K * 100)}%)`, "naïve, no profile"],
+      ["Nearest name", nn.names[0], nn.exact ? (nn.names.length > 1 ? `exact · also ${nn.names.slice(1).join(", ")}` : "exact") : `ΔE ${r1(nn.dE)}`],
+    ];
+    vals = rows.map((r) => r[1]);
+    out.innerHTML = rows.map(([lab, v, extra], i) => `<div class="row"><span>${lab}</span><code>${esc(v)}${extra ? `<small>${esc(extra)}</small>` : ""}</code><button class="btn small" data-i="${i}">Copy</button></div>`).join("");
+
+    const fill = $("#fill"); fill.style.backgroundColor = `rgba(${c.r}, ${c.g}, ${c.b}, ${c.a})`; fill.style.color = textOn(c);
+    $("#sw-hex").textContent = c.a < 1 ? hex8(c) : hex6(c);
+    $("#sw-sub").textContent = (nn.exact ? nn.names[0] : "≈ " + nn.names[0]) + (c.a < 1 ? ` · ${Math.round(c.a * 100)}% opaque` : "");
+    if (document.activeElement !== pick) pick.value = hex6(c);
+
+    // five shades, the colour, five tints
+    const steps = [];
+    for (let i = 5; i >= 1; i--) steps.push(oklchHex(L - (L - 0.12) * i * 0.18, C, H));
+    steps.push(hex6(c));
+    for (let i = 1; i <= 5; i++) steps.push(oklchHex(L + (0.97 - L) * i * 0.18, C, H));
+    $("#strip").innerHTML = steps.map((x, i) => `<button style="background:${x};color:${textOn(fromHex(x.slice(1)))}" data-hex="${x}" title="Copy ${x}"${i === 5 ? ' class="me" aria-label="This colour, ' + x + '"' : ""}>${x}</button>`).join("");
+
+    cards.forEach((cd) => { if (cd.linked) cd.fg.value = c.a < 1 ? hex8(c) : hex6(c); checkCard(cd); });
+  };
+  out.addEventListener("click", (e) => { const b = e.target.closest("button[data-i]"); if (b) copy(vals[+b.dataset.i]); });
+  $("#strip").addEventListener("click", (e) => { const b = e.target.closest("button[data-hex]"); if (b) copy(b.dataset.hex, "Copied " + b.dataset.hex); });
+
+  const run = () => {
+    const r = tryParse(inp.value);
+    err.hidden = true;
+    if (!r) { how.textContent = "Type a colour above."; $("#res").classList.add("stale"); return; }
+    if (r.error) { err.textContent = r.error; err.hidden = false; how.textContent = ""; $("#res").classList.add("stale"); return; }
+    $("#res").classList.remove("stale");
+    how.textContent = r.how; cur = r; render();
+  };
+
+  // ---------- contrast cards ----------
+  const cards = $$(".ccard").map((el) => ({ el, fg: $('[data-in="fg"]', el), bg: $('[data-in="bg"]', el), def: el.dataset.bg, linked: true }));
+  cards.forEach((cd) => { cd.bg.value = cd.def; });
+  const LEVELS = [["AA", "normal", 4.5], ["AA", "large", 3], ["AAA", "normal", 7], ["AAA", "large", 4.5]];
+  const checkCard = (cd) => {
+    const { el } = cd, e = $("[data-err]", el), f = tryParse(cd.fg.value), b = tryParse(cd.bg.value);
+    $("[data-reset]", el).hidden = cd.linked && cd.bg.value.trim().toLowerCase() === cd.def;
+    cd.fg.setAttribute("aria-invalid", !f || !!f.error); cd.bg.setAttribute("aria-invalid", !b || !!b.error);
+    const bad = !f ? "Text needs a colour." : f.error ? "Text: " + f.error : !b ? "Background needs a colour." : b.error ? "Background: " + b.error : "";
+    e.hidden = !bad; e.textContent = bad;
+    $("[data-ratio]", el).parentElement.parentElement.classList.toggle("stale", !!bad);
+    if (bad) return;
+    const r = contrast(f, b);
+    $("[data-ratio]", el).textContent = shown(r);
+    $("[data-badges]", el).innerHTML = LEVELS.map(([lv, size, need]) => { const ok = r >= need; return `<div class="badge ${ok ? "pass" : "fail"}"><span>${lv} <i>${size} ${need}</i></span><b>${ok ? "Pass" : "Fail"}</b></div>`; }).join("");
+    const p = $("[data-prev]", el);
+    const bc = `rgba(${b.r}, ${b.g}, ${b.b}, ${b.a})`; p.style.background = `linear-gradient(${bc}, ${bc}), #fff`; p.style.color = `rgba(${f.r}, ${f.g}, ${f.b}, ${f.a})`;
+  };
+  cards.forEach((cd) => {
+    cd.fg.addEventListener("input", debounce(() => { cd.linked = false; checkCard(cd); }, 120));
+    cd.bg.addEventListener("input", debounce(() => checkCard(cd), 120));
+    $("[data-swap]", cd.el).addEventListener("click", () => { [cd.fg.value, cd.bg.value] = [cd.bg.value, cd.fg.value]; cd.linked = false; checkCard(cd); });
+    $("[data-reset]", cd.el).addEventListener("click", () => { cd.linked = true; cd.bg.value = cd.def; if (cur) render(); });
+  });
+
+  inp.addEventListener("input", debounce(run, 120));
+  // the picker has no alpha, so keep whatever alpha the colour already had
+  pick.addEventListener("input", () => { inp.value = cur && cur.a < 1 ? pick.value + hex2(cur.a * 255) : pick.value; run(); });
+  run();
+})();
+</script>
+</body>
+</html>

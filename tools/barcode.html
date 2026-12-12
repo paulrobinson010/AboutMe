@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#07080f">
+<title>Barcode. — Code 128, Code 39, EAN-13 and QR</title>
+<meta name="description" content="Make Code 128, Code 39, EAN-13 and QR codes from any text, with check digits worked out for you. Save as SVG or PNG. Runs in your browser; nothing is sent anywhere.">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<link rel="stylesheet" href="kit.css">
+<style>
+  .entry { display: flex; gap: 8px; margin-top: 14px; }
+  .entry input.in { flex: 1; width: 100%; padding: 12px 14px; border-radius: 12px; font-family: var(--mono); font-size: clamp(18px, 2.2vw, 22px); }
+  .entry .btn { padding-inline: 12px; }
+  .stage { display: grid; place-items: center; min-height: 260px; padding: 24px 16px; }
+  .card { max-width: 100%; padding: 6px; border-radius: 14px; background: #fff; box-shadow: 0 0 34px color-mix(in srgb, var(--c) 16%, transparent); }
+  .card svg { display: block; max-width: 100%; height: auto; }
+  .empty { color: var(--faint); text-align: center; max-width: 34ch; }
+  .opts { margin-top: 12px; }
+  .opts .field input[type="number"] { width: 4.5em; }
+  .acts { margin-top: 12px; }
+  @media (max-width: 520px) {
+    .stage { min-height: 200px; padding: 18px 10px; }
+    .acts .btn { flex: 1; }
+  }
+</style>
+</head>
+<body style="--c: var(--turf)">
+<div class="wrap">
+  <div class="top"><a class="back" href="../work.html">&larr; Work.</a><span class="priv">Runs in your browser</span></div>
+  <h1>Barcode<span>.</span></h1>
+  <p class="sub">Code 128, Code 39, EAN-13 and QR codes from any text, with the check digits worked out for you. Save as SVG or PNG.</p>
+
+  <div class="bar">
+    <div class="seg" id="fmt" role="group" aria-label="Barcode type">
+      <button data-v="c128">Code 128</button>
+      <button data-v="c39">Code 39</button>
+      <button data-v="ean13">EAN-13</button>
+      <button data-v="qr">QR</button>
+    </div>
+  </div>
+
+  <div class="entry">
+    <input class="in" id="in" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Text to encode">
+    <button class="btn" id="sample">Sample</button>
+  </div>
+
+  <div class="bar opts">
+    <label class="field" id="ec-f">Error correction
+      <select id="ec"><option value="L">L · 7%</option><option value="M" selected>M · 15%</option><option value="Q">Q · 25%</option><option value="H">H · 30%</option></select>
+    </label>
+    <label class="opt" id="chk-f"><input type="checkbox" id="chk"> Mod-43 check digit</label>
+    <label class="field" id="h-f">Height <input type="number" id="h" min="20" max="400" step="5" value="80" inputmode="numeric"> px</label>
+    <label class="field">Module <input type="number" id="w" min="1" max="20" step="1" value="2" inputmode="numeric"> px</label>
+    <label class="opt" id="txt-f"><input type="checkbox" id="txt" checked> Text under the bars</label>
+  </div>
+
+  <section class="pane" style="margin-top: 16px">
+    <div class="pane-head"><span class="name" id="pv-name">Preview</span></div>
+    <div class="stage" id="stage"><div class="card" id="card" hidden></div><p class="empty" id="empty">Type something above to see its barcode.</p></div>
+    <div class="pane-foot" id="foot"></div>
+  </section>
+  <p class="note" id="note" hidden></p>
+  <div class="err" id="err" hidden></div>
+
+  <div class="bar acts">
+    <button class="btn go" id="png">Download PNG</button>
+    <button class="btn" id="svg">Download SVG</button>
+    <button class="btn" id="copy">Copy SVG</button>
+  </div>
+  <p class="foot">Nothing you type leaves this page.</p>
+</div>
+<script src="../assets/vendor/qrcode.js"></script>
+<script src="kit.js"></script>
+<script>
+(() => {
+  const { $, seg, debounce, download, copy, toast, esc, n } = Kit;
+  const inp = $("#in"), err = $("#err"), note = $("#note");
+  qrcode.stringToBytes = qrcode.stringToBytesFuncs["UTF-8"];   // so é, ✓ and emoji come out right
+
+  // a list of characters for an error message: “é”, “_”
+  const show = (chars) => [...new Set(chars)].map((c) => c === " " ? "space" : c.charCodeAt(0) < 32 ? "U+" + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0") : "“" + c + "”").join(", ");
+  const fail = (msg) => { throw new Error(msg); };
+
+  /* ---------- Code 128 ----------
+     Each symbol is 3 bars + 3 spaces, 11 modules; the widths are listed bar-first. Values 0–105 + stop (106). */
+  const C128 = ("212222 222122 222221 121223 121322 131222 122213 122312 132212 221213 221312 231212 112232 122132 122231 113222 123122 123221 223211 221132 " +
+    "221231 213212 223112 312131 311222 321122 321221 312212 322112 322211 212123 212321 232121 111323 131123 131321 112313 132113 132311 211313 " +
+    "231113 231311 112133 112331 132131 113123 113321 133121 313121 211331 231131 213113 213311 213131 311123 311321 331121 312113 312311 332111 " +
+    "314111 221411 431111 111224 111422 121124 121421 141122 141221 112214 112412 122114 122411 142112 142211 241211 221114 413111 241112 134111 " +
+    "111242 121142 121241 114212 124112 124211 411212 421112 421211 212141 214121 412121 111143 111341 131141 114113 114311 411113 411311 113141 " +
+    "114131 311141 411131 211412 211214 211232 2331112").split(" ");
+  const START_B = 104, START_C = 105, TO_C = 99, TO_B = 100, STOP = 106;
+
+  const code128 = (s) => {
+    const bad = [...s].filter((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) > 126);
+    if (bad.length) fail(`Code 128 can't encode ${show(bad)}. It takes plain ASCII: letters, digits, spaces and punctuation. Try QR for anything else.`);
+    const len = s.length, dd = (i) => i + 1 < len && /^\d\d$/.test(s.substr(i, 2));
+    // Fewest symbols from position i to the end, if we are in subset B (0) or C (1) at that point.
+    // Subset C packs two digits per symbol, but switching costs a symbol, so short digit runs stay in B.
+    const cost = Array.from({ length: len + 2 }, () => [0, 0]), how = [];
+    for (let i = len - 1; i >= 0; i--) {
+      let b = 1 + cost[i + 1][0], bh = "B";
+      if (dd(i) && 2 + cost[i + 2][1] < b) { b = 2 + cost[i + 2][1]; bh = "toC"; }
+      let c = 2 + cost[i + 1][0], ch = "toB";
+      if (dd(i) && 1 + cost[i + 2][1] <= c) { c = 1 + cost[i + 2][1]; ch = "C"; }
+      cost[i] = [b, c]; how[i] = [bh, ch];
+    }
+    let set = len && dd(0) && cost[0][1] < cost[0][0] ? 1 : 0;
+    const vals = [set ? START_C : START_B], used = [set ? "C" : "B"];
+    for (let i = 0; i < len;) {
+      const h = how[i][set];
+      if (h === "toC" || h === "toB") { vals.push(h === "toC" ? TO_C : TO_B); set = 1 - set; used.push(set ? "C" : "B"); continue; }
+      if (h === "C") { vals.push(+s.substr(i, 2)); i += 2; } else { vals.push(s.charCodeAt(i) - 32); i++; }
+    }
+    const check = vals.reduce((sum, v, k) => sum + v * (k || 1), 0) % 103;   // the start symbol counts once, then value × position
+    const widths = [...vals, check, STOP].map((v) => C128[v]).join("");
+    return { mods: widthsToMods(widths), quiet: [10, 10], text: s, check, symbols: vals.length - 1, subsets: [...new Set(used)].join(" + ") };
+  };
+  // "2123…" (alternating bar/space widths, bar first) → "1101…"
+  const widthsToMods = (w) => [...w].map((d, i) => (i % 2 ? "0" : "1").repeat(+d)).join("");
+
+  /* ---------- Code 39 ----------
+     9 elements (5 bars, 4 spaces), 3 of them wide. The table is systematic: a 2-of-5 bar pattern
+     (weights 1-2-4-7) picks the character within its group, and which space is wide picks the group. */
+  const C39 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%";   // in check-digit order: value = index
+  const BARS = ["00110", "10001", "01001", "11000", "00101", "10100", "01100", "00011", "10010", "01010"];   // by k % 10, k = 1…10
+  const GROUPS = [["1234567890", 1], ["ABCDEFGHIJ", 2], ["KLMNOPQRST", 3], ["UVWXYZ-. *", 0]];          // [members, which space is wide]
+  const SPECIAL = { "$": "1110", "/": "1101", "+": "1011", "%": "0111" };                                   // all bars narrow, three wide spaces
+  const c39pattern = (ch) => {
+    let bars = "00000", spaces = SPECIAL[ch];
+    if (!spaces) for (const [g, w] of GROUPS) { const k = g.indexOf(ch) + 1; if (k) { bars = BARS[k % 10]; spaces = "0000".split("").map((_, j) => j === w ? "1" : "0").join(""); } }
+    let out = "";
+    for (let j = 0; j < 9; j++) out += (j % 2 ? spaces[j >> 1] : bars[j >> 1]) === "1" ? (j % 2 ? "000" : "111") : (j % 2 ? "0" : "1");
+    return out;
+  };
+  const code39 = (raw, withCheck) => {
+    const s = raw.toUpperCase();
+    const bad = [...s].filter((c) => !C39.includes(c));
+    if (bad.length) fail(`Code 39 can't encode ${show(bad)}. It only has A–Z, 0–9, space and - . $ / + %` + (bad.includes("*") ? " (the * is its start/stop mark, added for you)." : "."));
+    const check = withCheck ? C39[[...s].reduce((a, c) => a + C39.indexOf(c), 0) % 43] : "";
+    const full = "*" + s + check + "*";
+    return { mods: [...full].map(c39pattern).join("0"), quiet: [10, 10], text: full, check, lowered: s !== raw, chars: s.length };
+  };
+
+  /* ---------- EAN-13 ---------- */
+  const EAN_L = ["0001101", "0011001", "0010011", "0111101", "0100011", "0110001", "0101111", "0111011", "0110111", "0001011"];
+  const EAN_G = EAN_L.map((p) => [...p].reverse().map((b) => b === "1" ? "0" : "1").join(""));   // G = R reversed
+  const EAN_R = EAN_L.map((p) => [...p].map((b) => b === "1" ? "0" : "1").join(""));             // R = L inverted
+  const EAN_FIRST = ["LLLLLL", "LLGLGG", "LLGGLG", "LLGGGL", "LGLLGG", "LGGLLG", "LGGGLL", "LGLGLG", "LGLGGL", "LGGLGL"];   // the first digit is hidden in this L/G mix
+  const eanCheck = (d12) => (10 - [...d12].reduce((a, d, i) => a + +d * (i % 2 ? 3 : 1), 0) % 10) % 10;
+  const ean13 = (raw) => {
+    const s = raw.replace(/[\s-]/g, "");
+    const bad = [...s].filter((c) => !/\d/.test(c));
+    if (bad.length) fail(`EAN-13 is digits only — ${show(bad)} won't go.`);
+    if (s.length !== 12 && s.length !== 13) fail(`EAN-13 needs 12 digits (the check digit is worked out for you) or all 13. That's ${n(s.length, "digit")}.`);
+    const want = eanCheck(s.slice(0, 12));
+    if (s.length === 13 && +s[12] !== want) fail(`Wrong check digit: ${s} ends in ${s[12]}, but for ${s.slice(0, 12)} it should be ${want}.`);
+    const d = s.slice(0, 12) + want, par = EAN_FIRST[+d[0]];
+    let mods = "101";
+    for (let i = 1; i <= 6; i++) mods += (par[i - 1] === "L" ? EAN_L : EAN_G)[+d[i]];
+    mods += "01010";
+    for (let i = 7; i <= 12; i++) mods += EAN_R[+d[i]];
+    mods += "101";
+    return { mods, quiet: [11, 7], digits: d, check: want, given: s.length === 13 };
+  };
+
+  /* ---------- drawing ---------- */
+  const FONT = "ui-monospace, Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace";
+  const svgDoc = (W, H, body) => `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" fill="#fff"/>${body}</svg>`;
+  // runs of 1s → one path of rectangles; `tall` marks module ranges drawn longer (EAN guard bars)
+  const barsPath = (mods, x0, y, h, m, tallH = 0, tall = () => false) => {
+    let d = "";
+    for (let i = 0; i < mods.length;) {
+      if (mods[i] !== "1") { i++; continue; }
+      let j = i; while (mods[j] === "1") j++;
+      d += `M${x0 + i * m} ${y}h${(j - i) * m}v${tall(i) ? tallH : h}h-${(j - i) * m}z`;
+      i = j;
+    }
+    return `<path fill="#000" shape-rendering="crispEdges" d="${d}"/>`;
+  };
+  const linear = (r, m, H, withText) => {
+    const [ql, qr] = r.quiet, W = (ql + r.mods.length + qr) * m, pad = 4 * m, fs = Math.max(11, Math.round(m * 7));
+    let body = barsPath(r.mods, ql * m, pad, H, m);
+    let h = pad + H + pad;
+    if (withText) { body += `<text x="${W / 2}" y="${pad + H + 2 * m + fs * 0.82}" font-family="${FONT}" font-size="${fs}" text-anchor="middle" fill="#000" xml:space="preserve">${esc(r.text)}</text>`; h += 2 * m + fs; }
+    return { svg: svgDoc(W, h, body), W, H: h };
+  };
+  // EAN-13 in the classic layout: guard bars run long, the first digit sits in the left quiet zone, six digits under each half
+  const eanDraw = (r, m, H, withText) => {
+    const [ql, qr] = r.quiet, W = (ql + 95 + qr) * m, pad = 4 * m, fs = Math.round(m * 9);
+    const guard = (i) => i < 3 || (i >= 45 && i < 50) || i >= 92;
+    const extra = withText ? fs * 0.55 : 5 * m;
+    let body = barsPath(r.mods, ql * m, pad, H, m, H + extra, guard);
+    let h = pad + H + extra + pad;
+    if (withText) {
+      const y = pad + H + fs * 0.95, t = (x, d) => `<text x="${x * m}" y="${y}" font-family="${FONT}" font-size="${fs}" text-anchor="middle" fill="#000">${d}</text>`;
+      body += t(ql - 4.5, r.digits[0]);
+      for (let i = 0; i < 6; i++) body += t(ql + 3 + 7 * i + 3.5, r.digits[1 + i]) + t(ql + 50 + 7 * i + 3.5, r.digits[7 + i]);
+      h = pad + H + fs * 1.15 + pad;
+    }
+    return { svg: svgDoc(W, Math.round(h), body), W, H: Math.round(h) };
+  };
+  const qrDraw = (text, level, m) => {
+    let q;
+    try { q = qrcode(0, level); q.addData(text, "Byte"); q.make(); }
+    catch (e) { fail(`That's too much for one QR code at level ${level}` + (level !== "L" ? " — try a lower error correction level, or shorter text." : " — try shorter text.")); }
+    const N = q.getModuleCount(), quiet = 4, W = (N + 2 * quiet) * m;
+    let d = "";
+    for (let r = 0; r < N; r++) for (let c = 0; c < N;) {
+      if (!q.isDark(r, c)) { c++; continue; }
+      let e = c; while (e < N && q.isDark(r, e)) e++;
+      d += `M${(quiet + c) * m} ${(quiet + r) * m}h${(e - c) * m}v${m}h-${(e - c) * m}z`;
+      c = e;
+    }
+    return { svg: svgDoc(W, W, `<path fill="#000" shape-rendering="crispEdges" d="${d}"/>`), W, H: W, N, version: (N - 17) / 4 };
+  };
+
+  /* ---------- the page ---------- */
+  const NAMES = { c128: "Code 128", c39: "Code 39", ean13: "EAN-13", qr: "QR" };
+  const HINT = { c128: "Type anything, e.g. Hello 123456", c39: "Capitals, digits and - . $ / + %", ean13: "12 digits, e.g. 400638133393", qr: "Text or a link, e.g. https://example.com" };
+  const SAMPLE = { c128: "Hello 123456", c39: "WORK-42", ean13: "400638133393", qr: "https://example.com/" };
+  const scale = { c128: 2, c39: 2, ean13: 2, qr: 8 };   // each type remembers its own module size
+  let current = null;   // { svg, W, H, name }
+
+  const clamp = (v, lo, hi, dflt) => { v = Math.round(+v); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : dflt; };
+  const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "barcode";
+
+  const run = () => {
+    const f = fmt.get(), text = inp.value, m = clamp($("#w").value, 1, 20, 2), H = clamp($("#h").value, 20, 400, 80), withText = $("#txt").checked;
+    scale[f] = m;
+    $("#ec-f").hidden = f !== "qr"; $("#chk-f").hidden = f !== "c39";
+    $("#h-f").hidden = $("#txt-f").hidden = f === "qr";
+    inp.placeholder = HINT[f];
+    $("#pv-name").textContent = NAMES[f];
+    err.hidden = note.hidden = true;
+    current = null;
+    let out, info = [];
+    try {
+      if (!text) throw null;
+      if (f === "c128") {
+        const r = code128(text); out = linear(r, m, H, withText);
+        info = [`subset ${r.subsets}`, n(r.symbols, "symbol"), `check value ${r.check}`];
+      } else if (f === "c39") {
+        const r = code39(text, $("#chk").checked); out = linear(r, m, H, withText);
+        info = [n(r.chars, "character"), r.check ? `check digit ${r.check}` : "no check digit"];
+        if (r.lowered) { note.textContent = "Code 39 has no lower case, so it's encoded in capitals."; note.hidden = false; }
+      } else if (f === "ean13") {
+        const r = ean13(text); out = eanDraw(r, m, H, withText);
+        info = [r.digits, r.given ? `check digit ${r.check} ✓` : `check digit ${r.check} added`];
+        note.textContent = r.given ? `The check digit ${r.check} is right.` : `Check digit worked out: ${r.check}, so the full number is ${r.digits}.`;
+        note.hidden = false;
+      } else {
+        const level = $("#ec").value; out = qrDraw(text, level, m);
+        info = [`version ${out.version}`, `${out.N} × ${out.N} modules`, `level ${level}`];
+      }
+    } catch (e) {
+      $("#card").hidden = true; $("#empty").hidden = false; $("#foot").textContent = "";
+      if (e) { err.textContent = e.message; err.hidden = false; $("#empty").textContent = "Nothing to show yet — see below."; }
+      else $("#empty").textContent = "Type something above to see its barcode.";
+      ["#png", "#svg", "#copy"].forEach((s) => ($(s).disabled = true));
+      return;
+    }
+    current = { ...out, name: `${slug(NAMES[f])}-${slug(text)}` };
+    $("#card").innerHTML = out.svg; $("#card").hidden = false; $("#empty").hidden = true;
+    ["#png", "#svg", "#copy"].forEach((s) => ($(s).disabled = false));
+    $("#foot").innerHTML = "";
+    [...info, `${out.W} × ${out.H} px`].forEach((t, i) => { const s = document.createElement("span"); if (i === 0 && f !== "ean13") s.className = "ok"; s.textContent = t; $("#foot").append(s); });
+  };
+
+  // PNG: draw the SVG onto a canvas several times bigger, on white, so it stays sharp when printed
+  const toPng = () => new Promise((res, rej) => {
+    const k = Math.max(1, Math.min(4, Math.floor(8000 / Math.max(current.W, current.H))));
+    const img = new Image();
+    img.onload = () => {
+      const cv = document.createElement("canvas"); cv.width = current.W * k; cv.height = current.H * k;
+      const ctx = cv.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height);
+      ctx.drawImage(img, 0, 0, cv.width, cv.height);
+      cv.toBlob((b) => b ? res(b) : rej(new Error("no PNG")), "image/png");
+    };
+    img.onerror = () => rej(new Error("couldn't draw the SVG"));
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(current.svg);
+  });
+
+  const fmt = seg($("#fmt"), () => { $("#w").value = scale[fmt.get()]; run(); }, "c128");
+  inp.addEventListener("input", debounce(run, 100));
+  ["#h", "#w"].forEach((s) => $(s).addEventListener("input", debounce(run, 150)));
+  ["#ec", "#chk", "#txt"].forEach((s) => $(s).addEventListener("change", run));
+  $("#sample").addEventListener("click", () => { inp.value = SAMPLE[fmt.get()]; run(); });
+  $("#svg").addEventListener("click", () => current && download(current.name + ".svg", current.svg, "image/svg+xml"));
+  $("#copy").addEventListener("click", () => current && copy(current.svg, "SVG copied"));
+  $("#png").addEventListener("click", async () => {
+    if (!current) return;
+    try { download(current.name + ".png", await toPng()); } catch (e) { toast("Couldn't make the PNG"); }
+  });
+  run();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#07080f">
+<title>Time. — Unix timestamps and dates</title>
+<meta name="description" content="Turn Unix timestamps (seconds, milliseconds, micro- or nanoseconds) into dates and back, in any time zone. Add and subtract time, or find the gap between two dates. Runs in your browser; nothing is sent anywhere.">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<link rel="stylesheet" href="kit.css">
+<style>
+  .sec { margin-top: 26px; color: var(--muted); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+
+  /* the ticking clock */
+  .now { display: grid; gap: 10px; margin-top: 18px; }
+  @media (min-width: 760px) { .now { grid-template-columns: 1fr 1.15fr 1.6fr; } }
+  .tick { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 10px; padding: 8px 10px 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); min-width: 0; }
+  .tick > span { color: var(--muted); font-size: 0.75rem; letter-spacing: 0.1em; text-transform: uppercase; }
+  .tick > code { grid-column: 1 / -1; font-family: var(--mono); font-size: clamp(1.05rem, 3.8vw, 1.3rem); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .live::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); vertical-align: 1px; animation: pulse 1s ease-out infinite; }
+  @keyframes pulse { from { opacity: 1; } to { opacity: 0.25; } }
+  @media (prefers-reduced-motion: reduce) { .live::before { animation: none; } }
+
+  /* the converter */
+  #in { flex: 1 1 260px; font-family: var(--mono); }
+  .dim { opacity: 0.45; }
+  .note.warn { color: var(--gold); }
+  .note.ok { color: var(--turf); }
+  .main { display: grid; gap: 14px 22px; }
+  @media (min-width: 980px) { .main { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); align-items: start; } }
+  .kv .row > code small { color: var(--faint); font-family: "Space Grotesk", system-ui, sans-serif; font-size: 0.8rem; margin-left: 8px; white-space: nowrap; }
+  #tz { max-width: min(62vw, 300px); }
+  .empty { color: var(--faint); margin-top: 14px; }
+
+  /* the two helpers on the right */
+  .tools { display: grid; gap: 14px; }
+  @media (min-width: 980px) { .tools { margin-top: 32px; } }
+  .body { padding: 12px 14px 14px; display: grid; gap: 10px; }
+  .body .bar { margin-top: 0; }
+  .body .kv { margin-top: 0; }
+  .body .kv .row { background: rgba(255, 255, 255, 0.02); grid-template-columns: minmax(0, 1fr) auto; }
+  .body .kv .row > span { grid-column: 1 / -1; }
+  .body input.in { width: 100%; font-family: var(--mono); }
+  .body .stats { margin-top: 0; grid-template-columns: 1fr 1fr; }
+  .body .stat b { font-size: 1.1rem; overflow-wrap: anywhere; }
+  .body .note { margin-top: 0; }
+  .body .err { margin-top: 0; }
+  #amt { width: 6em; }
+  @media (max-width: 560px) {
+    #in { flex-basis: 100%; }
+    #unit button { padding: 7px 9px; }
+  }
+</style>
+</head>
+<body style="--c: var(--cyan)">
+<div class="wrap">
+  <div class="top"><a class="back" href="../work.html">&larr; Work.</a><span class="priv">Runs in your browser</span></div>
+  <h1>Time<span>.</span></h1>
+  <p class="sub">Unix timestamps and dates. Paste either one and see it every useful way, in any time zone.</p>
+
+  <section class="now" aria-label="Right now">
+    <div class="tick"><span class="live">Now · Unix seconds</span><button class="btn small" data-now="s">Copy</button><code id="now-s"></code></div>
+    <div class="tick"><span>Unix milliseconds</span><button class="btn small" data-now="ms">Copy</button><code id="now-ms"></code></div>
+    <div class="tick"><span>ISO 8601 UTC</span><button class="btn small" data-now="iso">Copy</button><code id="now-iso"></code></div>
+  </section>
+
+  <h2 class="sec">Convert</h2>
+  <div class="bar">
+    <input class="in" id="in" spellcheck="false" autocomplete="off" aria-label="A timestamp or a date" placeholder="1700000000, 2026-12-25 09:30 or Fri, 25 Dec 2026 09:30:00 GMT">
+    <button class="btn go" id="now-btn">Now</button>
+    <button class="btn" data-clear="#in">Clear</button>
+  </div>
+  <div class="bar">
+    <div class="seg" id="unit" role="group" aria-label="Read a number as">
+      <button data-v="auto">Auto</button>
+      <button data-v="s">Seconds</button>
+      <button data-v="ms">Millis</button>
+      <button data-v="us">Micros</button>
+      <button data-v="ns">Nanos</button>
+    </div>
+  </div>
+  <p class="note" id="how" aria-live="polite"></p>
+  <div class="err" id="err" hidden></div>
+
+  <div class="main">
+    <div>
+      <div class="bar"><label class="field">Time zone <select id="tz" class="in"></select></label></div>
+      <div class="kv" id="out"></div>
+      <p class="empty" id="empty" hidden>Type a timestamp or a date above, or press Now.</p>
+    </div>
+
+    <div class="tools">
+      <section class="pane">
+        <div class="pane-head"><span class="name">Add / subtract</span><button class="btn small" id="add-use" title="Put the result in the box above">Use as input</button></div>
+        <div class="body">
+          <div class="bar">
+            <div class="seg" id="op" role="group" aria-label="Add or subtract"><button data-v="add">+ Add</button><button data-v="sub">&minus; Subtract</button></div>
+            <label class="field"><input type="number" id="amt" value="1" step="any" aria-label="How many"></label>
+            <label class="field"><select id="add-unit" class="in" aria-label="Unit">
+              <option value="s">seconds</option><option value="m">minutes</option><option value="h">hours</option><option value="d" selected>days</option><option value="w">weeks</option>
+            </select></label>
+          </div>
+          <div class="kv" id="add-out"></div>
+          <p class="note" id="add-note"></p>
+        </div>
+      </section>
+
+      <section class="pane">
+        <div class="pane-head"><span class="name">Difference between two dates</span></div>
+        <div class="body">
+          <input class="in" id="da" spellcheck="false" autocomplete="off" aria-label="From" placeholder="From — blank uses the time above">
+          <input class="in" id="db" spellcheck="false" autocomplete="off" aria-label="To" placeholder="To — blank means now">
+          <div class="err" id="diff-err" hidden></div>
+          <div class="stats" id="diff"></div>
+          <p class="note" id="diff-note"></p>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <p class="foot">Nothing you paste leaves this page.</p>
+</div>
+<script src="kit.js"></script>
+<script>
+(() => {
+  const { $, $$, seg, copy, debounce, esc, n } = Kit;
+  const inp = $("#in"), err = $("#err"), how = $("#how"), out = $("#out"), tzSel = $("#tz");
+  const MAX = 8.64e15;                       // the furthest a JS Date reaches, in ms either side of 1970
+  const here = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  const pad = (x, w = 2) => String(x).padStart(w, "0");
+  const city = (tz) => tz === "UTC" ? "UTC" : tz.split("/").pop().replace(/_/g, " ");
+  const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+  // ---------- time zones ----------
+  // A zone's UTC offset (in minutes) at a moment. "longOffset" gives "GMT+05:30"; older browsers get it from the wall clock.
+  const fmts = new Map();
+  const fmt = (key, make) => fmts.get(key) || (fmts.set(key, make()), fmts.get(key));
+  const offsetMin = (ms, tz) => {
+    try {
+      const p = fmt("o" + tz, () => new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "longOffset" })).formatToParts(ms).find((x) => x.type === "timeZoneName");
+      const m = p && p.value.match(/([+-])(\d{1,2}):?(\d{2})?/);
+      return m ? (m[1] === "-" ? -1 : 1) * (+m[2] * 60 + +(m[3] || 0)) : 0;
+    } catch (_) {
+      const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }).formatToParts(ms).map((x) => [x.type, x.value]));
+      const t = new Date(0); t.setUTCFullYear(+p.year, p.month - 1, +p.day); t.setUTCHours(+p.hour % 24, +p.minute, +p.second);
+      return Math.round((t - Math.floor(ms / 1000) * 1000) / 60000);
+    }
+  };
+  const zoneAbbr = (ms, tz) => { try { return fmt("a" + tz, () => new Intl.DateTimeFormat("en-GB", { timeZone: tz, timeZoneName: "short" })).formatToParts(ms).find((x) => x.type === "timeZoneName").value; } catch (_) { return ""; } };
+  // The wall clock in a zone: a Date whose UTC fields read as that zone's local time.
+  const zoned = (ms, tz) => {
+    const off = offsetMin(ms, tz), d = new Date(ms + off * 60000);
+    return isNaN(d) ? { off: 0, d: new Date(ms) } : { off, d };
+  };
+  const yr = (y) => y >= 0 && y <= 9999 ? pad(y, 4) : (y < 0 ? "-" : "+") + pad(Math.abs(y), 6);
+  const offStr = (m) => (m < 0 ? "-" : "+") + pad(Math.floor(Math.abs(m) / 60)) + ":" + pad(Math.abs(m) % 60);
+  const isoIn = (ms, tz) => {
+    const { off, d } = zoned(ms, tz), f = d.getUTCMilliseconds();
+    return `${yr(d.getUTCFullYear())}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}${f ? "." + pad(f, 3) : ""}${offStr(off)}`;
+  };
+  // ISO week: weeks start on Monday, and the week's Thursday decides which year it belongs to
+  const isoWeek = (d) => {
+    const t = new Date(d); t.setUTCHours(0, 0, 0, 0);
+    t.setUTCDate(t.getUTCDate() + 3 - (t.getUTCDay() + 6) % 7);
+    const jan1 = new Date(t); jan1.setUTCMonth(0, 1);
+    return [t.getUTCFullYear(), 1 + Math.floor((t - jan1) / 6048e5)];
+  };
+  const dayOfYear = (d) => { const t = new Date(d); t.setUTCHours(0, 0, 0, 0); const j = new Date(t); j.setUTCMonth(0, 1); return 1 + Math.round((t - j) / 864e5); };
+  const isLeap = (y) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+
+  const rtf = new Intl.RelativeTimeFormat("en-GB", { numeric: "auto" });
+  const rel = (ms) => {
+    const s = (ms - Date.now()) / 1000, a = Math.abs(s);
+    const [v, u] = a < 45 ? [s, "second"] : a < 2700 ? [s / 60, "minute"] : a < 79200 ? [s / 3600, "hour"] : a < 26 * 86400 ? [s / 86400, "day"]
+      : a < 320 * 86400 ? [s / 2629800, "month"] : [s / 31557600, "year"];
+    return rtf.format(Math.round(v), u);
+  };
+  const longFmt = new Intl.DateTimeFormat(undefined, { dateStyle: "full", timeStyle: "long" });
+
+  // ---------- reading what was typed ----------
+  const UNIT = { s: "seconds", ms: "milliseconds", us: "microseconds", ns: "nanoseconds" };
+  const floorDiv = (a, b) => { const q = a / b; return a % b !== 0n && (a < 0n) !== (b < 0n) ? q - 1n : q; };
+
+  // A number: count its digits to guess the unit, then do exact maths in whole nanoseconds with BigInt.
+  const fromNumber = (t, forced) => {
+    const neg = t[0] === "-", [ip, fp = ""] = t.replace(/^[+-]/, "").split(".");
+    const digits = ip.replace(/^0+(?=\d)/, "").length;
+    const unit = forced !== "auto" ? forced : digits <= 11 ? "s" : digits <= 14 ? "ms" : digits <= 17 ? "us" : "ns";
+    const scale = { s: 9, ms: 6, us: 3, ns: 0 }[unit];
+    let ns = BigInt(ip + (fp + "0".repeat(scale)).slice(0, scale));
+    if (neg) ns = -ns;
+    const msB = floorDiv(ns, 1000000n), ms = Number(msB);
+    if (Math.abs(ms) > MAX) return { error: `That's ${t} ${UNIT[unit]}: further from 1970 than a date can go (about 275,000 years either way).` + (forced !== "auto" ? "\nTry a smaller unit." : "") };
+    let note = `Read as ${UNIT[unit]}` + (forced === "auto" ? ` — ${n(digits, "digit")}, so that's the likely unit. Not right? Pick one above.` : " (your choice).");
+    let warn = false;
+    if (ns - msB * 1000000n !== 0n || fp.length > scale) note += " Dates stop at the millisecond, so the rest is dropped.";
+    if (forced === "auto" && digits === 8 && /^(1[89]|2[01])\d\d(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$/.test(ip)) {
+      note += ` It could also be a date: write ${ip.slice(0, 4)}-${ip.slice(4, 6)}-${ip.slice(6)} to read it as one.`; warn = true;
+    }
+    return { ms, note, warn, numeric: true };
+  };
+
+  // Words the browser's date reader understands; anything else it quietly skips, so we flag it.
+  const KNOWN = /^(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?|mon(day)?|tues?(day)?|wed(nesday)?|thu(rs?)?(day)?|fri(day)?|sat(urday)?|sun(day)?|am|pm|a|p|gmt|utc|ut|z|t|[ecmp][sd]t|st|nd|rd|th|at|of)$/i;
+  const hasZone = (s) => /\dz\b|[+-]\d{2}:?\d{2}\s*$|[+-]\d{2}:\d{2}|\b(gmt|utc|ut|[ecmp][sd]t)\b/i.test(s);
+
+  const fromText = (s) => {
+    const low = s.toLowerCase();
+    if (low === "now") return { ms: Date.now(), note: "Right now." };
+    if (low === "today" || low === "tomorrow" || low === "yesterday") {
+      const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + (low === "tomorrow") - (low === "yesterday"));
+      return { ms: +d, note: `Midnight at the start of ${low}, your time (${here}).` };
+    }
+    // Numeric dates like 25/12/2026 or 03.04.26 [09:30]: the browser would read them US-style, so do it ourselves.
+    const m = s.match(/^(\d{1,2})([\/.-])(\d{1,2})\2(\d{4}|\d{2})(?:(?:\s+|T|,\s*)(\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?\s*([ap]\.?m\.?)?)?$/i);
+    if (m) {
+      const a = +m[1], b = +m[3], y = m[4].length === 2 ? (+m[4] < 50 ? 2000 : 1900) + +m[4] : +m[4];
+      let day, mon, note;
+      if (a > 12 && b > 12) return { error: `Neither ${a} nor ${b} can be a month.\nTry the ISO form, like 2026-12-25.` };
+      if (a > 12 || b > 12 || a === b) { [day, mon] = a > 12 || a === b ? [a, b] : [b, a]; note = a > 12 || a === b ? "Read as day/month/year." : `Read as month/day/year, since ${b} can't be a month.`; }
+      else { day = a; mon = b; note = `Ambiguous, so read day first: ${a} ${MONTHS[b - 1]}. If you meant ${b} ${MONTHS[a - 1]}, write ${yr(y)}-${pad(a)}-${pad(b)}.`; }
+      let h = +(m[5] || 0); const mi = +(m[6] || 0), sec = +(m[7] || 0), frac = +((m[8] || "0").padEnd(3, "0"));
+      if (m[9]) { if (h < 1 || h > 12) return { error: `${h} isn't a 12-hour clock hour.` }; h = h % 12 + (/^p/i.test(m[9]) ? 12 : 0); }
+      if (h > 23 || mi > 59 || sec > 59) return { error: `${m[5]}:${m[6]}${m[7] ? ":" + m[7] : ""} isn't a time of day.` };
+      const d = new Date(2000, 0, 1, h, mi, sec, frac); d.setFullYear(y, mon - 1, day);
+      if (d.getMonth() !== mon - 1) return { error: `There's no ${day} ${MONTHS[mon - 1]} in ${y}.` };
+      if (m[4].length === 2) note += ` “${m[4]}” taken as ${y}.`;
+      return { ms: +d, note: note + ` Local time (${here}).`, warn: a <= 12 && b <= 12 && a !== b };
+    }
+    const d = new Date(s);
+    if (isNaN(d)) return { error: `Couldn't read “${s}” as a timestamp or a date.\nTry 1700000000, 2026-12-25T09:30:00Z, 2026-12-25 09:30 or Fri, 25 Dec 2026 09:30:00 GMT.` };
+    let note, warn = false;
+    if (/^[+-]?\d{4,6}-\d{2}(-\d{2})?$/.test(s)) note = "A date on its own in ISO form is read as midnight UTC (that's the standard). Add a time, like T00:00, for your local midnight.";
+    else if (hasZone(s)) note = "Read as a date, with the time zone you gave.";
+    else note = `Read as a date. No time zone given, so it's your local time (${here}).`;
+    if (!/\d{3,}/.test(s.replace(/\d{1,2}:\d{2}/g, ""))) { note += " There's no year in it, so the browser guessed one: check it."; warn = true; }
+    const odd = s.replace(/\(.*?\)/g, " ").split(/[^a-z]+/i).filter((w) => w && !KNOWN.test(w));
+    if (odd.length) { note += ` The browser skipped “${odd.join(" ")}”: check the result.`; warn = true; }
+    return { ms: +d, note, warn };
+  };
+
+  const parseAny = (raw, unit) => {
+    const s = raw.trim().replace(/^@/, ""), t = s.replace(/[_,]/g, "");      // 1_700_000_000 and 1,700,000,000 are fine
+    return /^[+-]?\d+(\.\d*)?$/.test(t) ? fromNumber(t, unit) : fromText(s);
+  };
+
+  // ---------- the results ----------
+  let cur = null, vals = [];
+  const tzLabel = () => `In ${city(tzSel.value)}`;
+  const render = () => {
+    $("#empty").hidden = !!cur || !err.hidden;
+    if (!cur) { out.innerHTML = ""; vals = []; return; }
+    const ms = cur.ms, d = new Date(ms), tz = tzSel.value, { d: z } = zoned(ms, tz);
+    const [wy, wk] = isoWeek(z), y = z.getUTCFullYear(), where = tz === here ? "" : ` · ${city(tz)}`;
+    const rows = [
+      ["Unix seconds", ms % 1000 ? (ms / 1000).toFixed(3) : String(ms / 1000)],
+      ["Unix ms", String(ms)],
+      ["ISO 8601 UTC", d.toISOString()],
+      ["ISO, local offset", isoIn(ms, here), city(here)],
+      ["RFC 2822 / HTTP", d.toUTCString()],
+      ["Local, long", longFmt.format(d)],
+      ["Relative", rel(ms)],
+      [tzLabel(), isoIn(ms, tz), zoneAbbr(ms, tz)],
+      ["Day of week", DAYS[z.getUTCDay()], `ISO day ${(z.getUTCDay() + 6) % 7 + 1}${where}`],
+      ["ISO week", `${yr(wy)}-W${pad(wk)}`, `week ${wk}${where}`],
+      ["Day of year", String(dayOfYear(z)), `of ${isLeap(y) ? 366 : 365}${where}`],
+    ];
+    vals = rows.map((r) => r[1]);
+    out.innerHTML = rows.map(([k, v, extra], i) => `<div class="row"><span>${esc(k)}</span><code${k === "Relative" ? ' id="rel"' : ""}>${esc(v)}${extra ? `<small>${esc(extra)}</small>` : ""}</code><button class="btn small" data-i="${i}">Copy</button></div>`).join("");
+  };
+  out.addEventListener("click", (e) => { const b = e.target.closest("button[data-i]"); if (b) copy(vals[+b.dataset.i]); });
+
+  // ---------- add / subtract ----------
+  const opSeg = seg($("#op"), () => addRun(), "add");
+  let addMs = null, addVals = [];
+  const addRun = () => {
+    const box = $("#add-out"), note = $("#add-note"), k = parseFloat($("#amt").value), u = $("#add-unit").value;
+    addMs = null; box.innerHTML = ""; $("#add-use").disabled = true;
+    if (!cur) { note.textContent = "Enter a time above first."; return; }
+    if (!isFinite(k)) { note.textContent = "How many? Type a number."; return; }
+    const sign = opSeg.get() === "sub" ? -1 : 1, mult = { s: 1e3, m: 6e4, h: 36e5, d: 864e5, w: 6048e5 }[u];
+    let ms;
+    if ((u === "d" || u === "w") && Number.isInteger(k)) {
+      // whole days follow the local calendar, so a clock change doesn't shift the time of day
+      const d = new Date(cur.ms); d.setDate(d.getDate() + sign * k * (u === "w" ? 7 : 1)); ms = +d;
+      note.textContent = "Days and weeks follow your local calendar, so clock changes are allowed for.";
+    } else { ms = cur.ms + sign * Math.round(k * mult); note.textContent = ""; }
+    if (isNaN(ms) || Math.abs(ms) > MAX) { note.textContent = "That goes past the furthest date there is."; return; }
+    addMs = ms; $("#add-use").disabled = false;
+    addVals = [new Date(ms).toISOString(), ms % 1000 ? (ms / 1000).toFixed(3) : String(ms / 1000), longFmt.format(ms)];
+    box.innerHTML = ["UTC", "Unix seconds", "Local"].map((k2, i) => `<div class="row"><span>${k2}</span><code>${esc(addVals[i])}</code><button class="btn small" data-i="${i}">Copy</button></div>`).join("");
+  };
+  $("#add-out").addEventListener("click", (e) => { const b = e.target.closest("button[data-i]"); if (b) copy(addVals[+b.dataset.i]); });
+  $("#amt").addEventListener("input", debounce(addRun, 120));
+  $("#add-unit").addEventListener("change", addRun);
+  $("#add-use").addEventListener("click", () => { if (addMs == null) return; inp.value = addMs % 1000 ? new Date(addMs).toISOString() : String(addMs / 1000); unitSeg.set("auto", true); run(); });
+
+  // ---------- difference ----------
+  const diffRun = () => {
+    const box = $("#diff"), note = $("#diff-note"), e2 = $("#diff-err");
+    box.innerHTML = ""; note.textContent = ""; e2.hidden = true;
+    const ra = $("#da").value.trim(), rb = $("#db").value.trim();
+    const a = ra ? parseAny(ra, "auto") : cur, b = rb ? parseAny(rb, "auto") : { ms: Date.now() };
+    const bad = (a && a.error) ? ["From", a] : (b.error ? ["To", b] : null);
+    if (bad) { e2.textContent = `${bad[0]}: ${bad[1].error}`; e2.hidden = false; return; }
+    if (!a) { note.textContent = "Type a date in From, or enter one at the top."; return; }
+    const dms = b.ms - a.ms, f = (x) => x.toLocaleString("en-GB", { maximumFractionDigits: 2 });
+    box.innerHTML = [["Days", dms / 864e5], ["Hours", dms / 36e5], ["Minutes", dms / 6e4], ["Seconds", dms / 1e3]]
+      .map(([k, v]) => `<div class="stat"><b>${f(v)}</b><span>${k}</span></div>`).join("");
+    let r = Math.abs(dms);
+    const parts = [[864e5, "day"], [36e5, "hour"], [6e4, "minute"], [1e3, "second"]].map(([u, w]) => { const k = Math.floor(r / u); r -= k * u; return k ? n(k, w) : ""; }).filter(Boolean);
+    if (r) parts.push(n(r, "millisecond"));
+    const list = parts.length > 1 ? parts.slice(0, -1).join(", ") + " and " + parts.at(-1) : parts[0];
+    note.textContent = !dms ? "They're the same moment." : `To is ${list} ${dms > 0 ? "after" : "before"} From.` + (!rb ? " (To is now, so this keeps ticking.)" : "");
+  };
+  $("#da").addEventListener("input", debounce(diffRun, 150));
+  $("#db").addEventListener("input", debounce(diffRun, 150));
+
+  // ---------- wiring ----------
+  const run = () => {
+    const s = inp.value.trim();
+    err.hidden = true; how.textContent = ""; how.className = "note";
+    let r = null;
+    if (s) {
+      r = parseAny(s, unitSeg.get());
+      if (r.error) { err.textContent = r.error; err.hidden = false; r = null; }
+      else { how.textContent = r.note; how.classList.add(r.warn ? "warn" : "ok"); }
+    }
+    $("#unit").classList.toggle("dim", !!r && !r.numeric);
+    cur = r; render(); addRun(); diffRun();
+  };
+  const unitSeg = seg($("#unit"), run, "auto");
+  inp.addEventListener("input", debounce(run, 150));
+  tzSel.addEventListener("change", render);
+  $("#now-btn").addEventListener("click", () => { inp.value = String(Math.floor(Date.now() / 1000)); unitSeg.set("auto", true); run(); });
+
+  // the zone list: yours and a few favourites first, then every zone the browser knows
+  const favs = ["UTC", "Europe/London", "Europe/Paris", "America/New_York", "America/Los_Angeles", "Asia/Kolkata", "Asia/Tokyo", "Australia/Sydney"]
+    .filter((z) => { try { new Intl.DateTimeFormat("en", { timeZone: z }); return true; } catch (_) { return false; } });
+  let all = []; try { all = Intl.supportedValuesOf("timeZone"); } catch (_) {}
+  const top = [here, ...favs.filter((z) => z !== here)];
+  const opt = (z, label) => `<option value="${esc(z)}">${esc(label || z.replace(/_/g, " "))}</option>`;
+  tzSel.innerHTML = `<optgroup label="Favourites">${top.map((z) => opt(z, z === here ? `${z.replace(/_/g, " ")} (yours)` : "")).join("")}</optgroup>`
+    + (all.length ? `<optgroup label="All zones">${all.filter((z) => !top.includes(z)).map((z) => opt(z)).join("")}</optgroup>` : "");
+  tzSel.value = here;
+
+  // the clock, lined up with the start of each second
+  const tick = () => {
+    const now = Date.now();
+    $("#now-s").textContent = Math.floor(now / 1000);
+    $("#now-ms").textContent = now;
+    $("#now-iso").textContent = new Date(now).toISOString();
+    if (cur && $("#rel")) { $("#rel").textContent = rel(cur.ms); vals[6] = $("#rel").textContent; }
+    if (!$("#db").value.trim()) diffRun();
+  };
+  const loop = () => { tick(); setTimeout(loop, 1005 - (Date.now() % 1000)); };
+  $$("[data-now]").forEach((b) => b.addEventListener("click", () => {
+    const now = Date.now();
+    copy(b.dataset.now === "s" ? String(Math.floor(now / 1000)) : b.dataset.now === "ms" ? String(now) : new Date(now).toISOString());
+  }));
+
+  inp.value = String(Math.floor(Date.now() / 1000));
+  run(); loop();
+})();
+</script>
+</body>
+</html>
