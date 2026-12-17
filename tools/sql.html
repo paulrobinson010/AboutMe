@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#07080f">
+<title>SQL. — format and minify SQL</title>
+<meta name="description" content="Format messy SQL into tidy, readable queries, or squash it onto one line. Works with SQL Server, MySQL, PostgreSQL, SQLite and Oracle. Runs in your browser; nothing is sent anywhere.">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<link rel="stylesheet" href="kit.css">
+</head>
+<body style="--c: var(--cyan)">
+<div class="wrap">
+  <div class="top"><a class="back" href="../work.html">&larr; Work.</a><span class="priv">Runs in your browser</span></div>
+  <h1>SQL<span>.</span></h1>
+  <p class="sub">Paste a query and get it back tidy: one clause per line, columns listed down, joins and conditions lined up. Or squash it onto one line.</p>
+
+  <div class="bar">
+    <div class="seg" id="mode" role="group" aria-label="What to do">
+      <button data-v="format">Format</button>
+      <button data-v="minify">Minify</button>
+    </div>
+    <div class="seg" id="kcase" role="group" aria-label="Keyword case">
+      <button data-v="upper">UPPER</button>
+      <button data-v="lower">lower</button>
+      <button data-v="keep">As typed</button>
+    </div>
+    <label class="field" id="indent-f">Indent
+      <select id="indent"><option value="2">2 spaces</option><option value="4">4 spaces</option><option value="tab">Tab</option></select>
+    </label>
+    <label class="opt" id="comments-o" hidden><input type="checkbox" id="comments"> Keep comments</label>
+  </div>
+
+  <div class="panes two">
+    <section class="pane">
+      <div class="pane-head"><span class="name">Input</span>
+        <button class="btn small" id="sample">Sample</button>
+        <button class="btn small" data-paste="#in">Paste</button>
+        <button class="btn small" data-clear="#in">Clear</button>
+      </div>
+      <textarea class="code wrapit" id="in" spellcheck="false" autocomplete="off" placeholder="Paste SQL here, e.g. select id, name from users where active = 1 order by name"></textarea>
+      <div class="pane-foot" id="in-foot"></div>
+    </section>
+    <section class="pane">
+      <div class="pane-head"><span class="name" id="out-name">Formatted</span>
+        <button class="btn small" id="swap" title="Use the output as the input">&#8644; Use as input</button>
+        <button class="btn small" data-download="#out" data-name="query.sql" data-type="application/sql">Save</button>
+        <button class="btn small go" data-copy="#out">Copy</button>
+      </div>
+      <textarea class="code" id="out" readonly spellcheck="false" placeholder="The result shows here as you type"></textarea>
+      <div class="pane-foot" id="out-foot"></div>
+    </section>
+  </div>
+  <div class="err" id="err" hidden></div>
+  <p class="note">It tidies the layout only: it doesn't check the SQL is valid or change what it does. Strings, quoted names and comments are left exactly as they are.</p>
+  <p class="foot">Nothing you paste leaves this page.</p>
+</div>
+<script src="kit.js"></script>
+<script>
+(() => {
+  const { $, seg, bytes, fmtBytes, debounce, n } = Kit;
+  const inp = $("#in"), out = $("#out"), err = $("#err");
+
+  // ---------- words ----------
+  const words = (s) => new Set(s.trim().split(/\s+/));
+  const KW = words(`
+    ADD ALL ALTER AND ANY APPLY AS ASC AUTO_INCREMENT BEGIN BETWEEN BIGINT BINARY BIT BLOB BOOLEAN BOTH BREAK BY CASCADE CASE CHECK
+    CLUSTERED COLLATE COLUMN COMMIT CONFLICT CONSTRAINT CONTINUE CREATE CROSS CURRENT CURRENT_DATE CURRENT_TIME CURRENT_TIMESTAMP
+    CURSOR DATABASE DATE DATETIME DATETIME2 DEALLOCATE DECIMAL DECLARE DEFAULT DELETE DESC DISTINCT DISTINCTROW DO DOUBLE DROP
+    ELSE END ESCAPE EXCEPT EXEC EXECUTE EXISTS EXPLAIN FALSE FETCH FILTER FIRST FLOAT FOLLOWING FOR FOREIGN FROM FULL FUNCTION
+    GO GRANT GROUP HAVING IDENTITY IF ILIKE IN INDEX INNER INSERT INT INTEGER INTERSECT INTERVAL INTO IS JOIN KEY LAST LATERAL LEFT
+    LIKE LIMIT MATCHED MERGE MINUS NATURAL NCHAR NEXT NO NOCOUNT NOLOCK NOT NULL NULLS NUMERIC NVARCHAR OFFSET ON ONLY OR ORDER OUTER
+    OVER PARTITION PERCENT PRECEDING PRIMARY PROCEDURE QUALIFY RANGE REAL RECURSIVE REFERENCES REPLACE RETURN RETURNING RETURNS
+    REVOKE RIGHT ROLLBACK ROW ROWS SCHEMA SELECT SET SMALLINT SOME TABLE TEMP TEMPORARY TEXT THEN TIES TIME TIMESTAMP TINYINT TOP
+    TRANSACTION TRIGGER TRUE TRUNCATE UNBOUNDED UNION UNIQUE UNIQUEIDENTIFIER UNSIGNED UPDATE USE USING VALUES VARCHAR VIEW WHEN
+    WHERE WHILE WINDOW WITH WITHIN`);
+  const FN = words(`
+    ABS ARRAY_AGG AVG CAST CEIL CEILING CHARINDEX COALESCE CONCAT CONCAT_WS CONVERT COUNT COUNT_BIG CUME_DIST DATE_ADD DATE_FORMAT
+    DATE_PART DATE_SUB DATE_TRUNC DATEADD DATEDIFF DATENAME DATEPART DAY DENSE_RANK EOMONTH EXTRACT FIRST_VALUE FLOOR FORMAT
+    GETDATE GETUTCDATE GREATEST GROUP_CONCAT IFNULL IIF ISNULL JSON_AGG JSON_EXTRACT JSON_OBJECT JSON_QUERY JSON_VALUE LAG LAST_VALUE
+    LEAD LEAST LEFT LEN LENGTH LOWER LTRIM MAX MIN MOD MONTH NEWID NOW NTILE NULLIF NVL NVL2 PERCENT_RANK POSITION POWER RANK
+    REPLACE RIGHT ROUND ROW_NUMBER RTRIM SQRT STDEV STRING_AGG STRFTIME SUBSTR SUBSTRING SUM SYSDATETIME TO_CHAR TO_DATE TO_NUMBER
+    TO_TIMESTAMP TRIM TRY_CAST TRY_CONVERT UPPER YEAR`);
+  const TYPES = words(`BIGINT BINARY BIT CHAR CHARACTER DATETIME2 DATETIMEOFFSET DECIMAL DOUBLE FLOAT INT INTEGER NCHAR NUMBER NUMERIC
+    NVARCHAR REAL SMALLINT TEXT TIME TIMESTAMP TINYINT VARBINARY VARCHAR VARCHAR2`);
+  TYPES.forEach((w) => KW.add(w));
+  // a space before ( after IN, AS, OVER…; none after a function, a type or a table name (unless there was one)
+  const spaceParen = (last, t) => !last ? false : last.t === "word" ? (isKw(last, t) && !FN.has(last.up) && !TYPES.has(last.up)) || t.ws
+    : last.t === "qid" ? t.ws : !(last.t === "p" && last.v === "(");
+  // keywords that come in twos and threes
+  const PHRASES = `GROUP BY|ORDER BY|PARTITION BY|INSERT INTO|DELETE FROM|MERGE INTO|UNION ALL|UNION DISTINCT|INNER JOIN|LEFT JOIN|LEFT OUTER JOIN|
+    RIGHT JOIN|RIGHT OUTER JOIN|FULL JOIN|FULL OUTER JOIN|CROSS JOIN|NATURAL JOIN|CROSS APPLY|OUTER APPLY|ON CONFLICT|FETCH FIRST|FETCH NEXT|
+    LEFT SEMI JOIN|LEFT ANTI JOIN|WITHIN GROUP|NOT MATCHED|WHEN MATCHED|WHEN NOT MATCHED|DO UPDATE|DO NOTHING|PRIMARY KEY|FOREIGN KEY`
+    .split("|").map((p) => p.trim().split(" ")).sort((a, b) => b.length - a.length);
+  // a clause starts a new line, with what follows indented beneath it
+  const CLAUSE = words("SELECT FROM WHERE HAVING WINDOW QUALIFY SET VALUES RETURNING UPDATE WITH").add("GROUP BY").add("ORDER BY")
+    .add("PARTITION BY").add("INSERT INTO").add("DELETE FROM").add("MERGE INTO");
+  // ...these start a new line, but what follows stays on it
+  const SHORT = words("LIMIT OFFSET UNION INTERSECT EXCEPT MINUS").add("UNION ALL").add("UNION DISTINCT").add("ON CONFLICT").add("FETCH FIRST").add("FETCH NEXT")
+    .add("WHEN MATCHED").add("WHEN NOT MATCHED");
+  const JOINS = words("JOIN").add("INNER JOIN").add("LEFT JOIN").add("LEFT OUTER JOIN").add("RIGHT JOIN").add("RIGHT OUTER JOIN").add("FULL JOIN")
+    .add("FULL OUTER JOIN").add("CROSS JOIN").add("NATURAL JOIN").add("CROSS APPLY").add("OUTER APPLY").add("LEFT SEMI JOIN").add("LEFT ANTI JOIN");
+  // in these clauses each comma starts a new line
+  const LISTS = words("SELECT FROM SET VALUES RETURNING WITH WINDOW").add("GROUP BY").add("ORDER BY").add("PARTITION BY");
+  const OPS = [">>=", "<<=", "->>", "#>>", "!~*", "::", "<=", ">=", "<>", "!=", "!<", "!>", "||", "->", "#>", "@>", "<@", "&&", "<<", ">>", "+=", "-=", "*=", "/=", "%=", "~*", "!~", "=", "<", ">", "+", "-", "*", "/", "%", "&", "|", "^", "~", "!"];
+
+  // ---------- reading the SQL ----------
+  const tokenize = (s) => {
+    const toks = []; let i = 0, ws = false, nl = false;
+    const fail = (msg, at) => { throw { pos: at, msg }; };
+    const add = (t, v, extra) => { toks.push({ t, v, ws, nl, at: i, ...extra }); i += v.length; ws = nl = false; };
+    const quoted = (open, close, what) => {   // a closing mark doubled up is an escaped one
+      let k = i + open.length;
+      for (;;) {
+        const j = s.indexOf(close, k);
+        if (j < 0) fail(`This ${what} is never closed (no ${close})`, i);
+        if (s.startsWith(close, j + close.length) && close.length === 1) { k = j + 2; continue; }
+        return s.slice(i, j + close.length);
+      }
+    };
+    while (i < s.length) {
+      const c = s[i], rest = s.slice(i, i + 3);
+      if (/\s/.test(c)) { ws = true; if (c === "\n") nl = true; i++; continue; }
+      const last = toks[toks.length - 1];
+      if (rest.startsWith("--") || (c === "#" && /^\s?$/.test(s[i + 1] || ""))) {   // -- comment (and MySQL's #)
+        let j = s.indexOf("\n", i); if (j < 0) j = s.length;
+        add("lc", s.slice(i, j).replace(/\s+$/, "")); i = j; continue;
+      }
+      if (rest.startsWith("/*")) { const j = s.indexOf("*/", i + 2); if (j < 0) fail("This comment is never closed (no */)", i); add("bc", s.slice(i, j + 2)); continue; }
+      // 'strings', with N'…', E'…', X'…' and B'…' prefixes; E'…' also takes backslash escapes
+      if (c === "'" || (/[NnEeXxBb]/.test(c) && s[i + 1] === "'" && !/[\w$]/.test(s[i - 1] || ""))) {
+        const q = c === "'" ? 0 : 1, esc = /[Ee]/.test(c);
+        let k = i + q + 1;
+        for (;;) {
+          if (k >= s.length) fail("This string is never closed (no ')", i);
+          if (esc && s[k] === "\\") { k += 2; continue; }
+          if (s[k] === "'") { if (s[k + 1] === "'") { k += 2; continue; } break; }
+          k++;
+        }
+        add("str", s.slice(i, k + 1)); continue;
+      }
+      if (c === '"') { add("qid", quoted('"', '"', "quoted name")); continue; }
+      if (c === "`") { add("qid", quoted("`", "`", "quoted name")); continue; }
+      if (c === "[") {   // [Name] in SQL Server; arr[1] elsewhere, stuck to what's before it
+        const j = s.indexOf("]", i);
+        if (j > 0 && !s.slice(i, j).includes("\n")) { add("qid", s.slice(i, j + 1), { stuck: !ws && last && /^(word|qid)$|\)/.test(last.t === "p" ? last.v : last.t) }); continue; }
+      }
+      let m;
+      if ((m = s.slice(i).match(/^\$([A-Za-z_]\w*)?\$/))) {   // PostgreSQL $$ … $$ and $tag$ … $tag$
+        const j = s.indexOf(m[0], i + m[0].length); if (j < 0) fail(`This ${m[0]} block is never closed`, i);
+        add("str", s.slice(i, j + m[0].length)); continue;
+      }
+      if ((m = s.slice(i).match(/^\$\d+/))) { add("param", m[0]); continue; }
+      if ((m = s.slice(i).match(/^(0x[0-9a-f]+|\d+\.?\d*(e[+-]?\d+)?|\.\d+(e[+-]?\d+)?)/i))) { add("num", m[0]); continue; }
+      if ((m = s.slice(i).match(/^(?:@@?[\p{L}_]|[\p{L}_]|##?(?=[\p{L}_]))[\p{L}\p{N}_$]*/u))) { add("word", m[0], { up: m[0].toUpperCase() }); continue; }
+      if (c === "?" && !/[|&]/.test(s[i + 1] || "")) { add("param", "?"); continue; }
+      if (c === ":" && /[\p{L}_]/u.test(s[i + 1] || "") && s[i - 1] !== ":") { m = s.slice(i).match(/^:[\p{L}_][\p{L}\p{N}_]*/u); add("param", m[0]); continue; }
+      if ("(),;.".includes(c)) { add("p", c); continue; }
+      const op = OPS.find((o) => s.startsWith(o, i));
+      if (op) { add("op", op); continue; }
+      add("other", c);
+    }
+    // join up GROUP BY, LEFT OUTER JOIN and friends
+    const r = [];
+    for (let i = 0; i < toks.length; i++) {
+      const t = toks[i];
+      if (t.t === "word") {
+        const p = PHRASES.find((p) => p[0] === t.up && p.every((w, k) => toks[i + k] && toks[i + k].t === "word" && toks[i + k].up === w));
+        if (p) { r.push({ ...t, v: toks.slice(i, i + p.length).map((x) => x.v).join(" "), up: p.join(" "), kw: true }); i += p.length - 1; continue; }
+      }
+      r.push(t);
+    }
+    return r;
+  };
+
+  const isKw = (t, next) => t.t === "word" && (t.kw || KW.has(t.up) || (FN.has(t.up) && next && next.v === "(" && !next.ws));
+  const cased = (t, next, how) => !isKw(t, next) || how === "keep" ? t.v : how === "upper" ? t.v.toUpperCase() : t.v.toLowerCase();
+  const isGo = (t, next) => t.t === "word" && t.up === "GO" && t.nl !== false && (!next || next.nl);
+
+  // ---------- laying it out ----------
+  const format = (toks, o) => {
+    let out = "", lineInd = 0, atStart = true, pend = null, blank = false, glue = false, last = null, afterLc = false;
+    const I = o.indent, warn = [];
+    let frames = [{ kind: "top", base: 0, ind: 0, clause: null, fresh: true }];
+    const F = () => frames[frames.length - 1];
+    const flows = (f) => f.kind === "top" || f.kind === "block";
+    const nl = (lvl) => { out = out.replace(/[ \t]+$/, ""); if (out) out += "\n"; out += I.repeat(Math.max(0, lvl)); lineInd = lvl; atStart = true; };
+    const put = (s, space = true) => {
+      if (blank) { out = out.replace(/\s+$/, "") + "\n\n"; lineInd = 0; atStart = true; blank = false; pend = null; afterLc = false; }
+      if (afterLc && pend === null) pend = lineInd;   // nothing may follow a -- comment on its line
+      if (pend !== null) { nl(pend); pend = null; }
+      else if (!atStart && space && !glue) out += " ";
+      out += s; atStart = false; glue = false; afterLc = false;
+    };
+    const here = () => (flows(F()) ? F().ind : lineInd + 1);
+    const endStatement = () => { frames = [{ kind: "top", base: 0, ind: 0, clause: null, fresh: true }]; blank = true; };
+    // the matching close for an open, counting nesting
+    const match = (i, open, close) => { for (let d = 0, j = i; j < toks.length; j++) { if (open(toks[j])) d++; else if (close(toks[j]) && --d === 0) return j; } return -1; };
+    const width = (a, b) => toks.slice(a, b + 1).reduce((w, t) => w + t.v.length + 1, 0);
+
+    for (let i = 0; i < toks.length; i++) {
+      const t = toks[i], next = toks[i + 1], f = F(), U = t.t === "word" ? t.up : "";
+      const text = cased(t, next, o.kcase);
+      if (t.t === "lc" || t.t === "bc") {   // comments stay put: on their own line if they were
+        if (!t.nl && out && (pend !== null || blank)) { out = out.replace(/[ \t]+$/, "") + " " + t.v; atStart = false; afterLc = afterLc || t.t === "lc"; continue; }   // at the end of the line it was on
+        if (t.nl && !atStart && pend === null) pend = here();
+        put(t.v); afterLc = t.t === "lc";
+        if (t.t === "lc" || t.v.includes("\n") || (next && next.nl)) pend = here();
+        continue;
+      }
+      const fresh = f.fresh; f.fresh = false;
+      if (t.v === ";" && t.t === "p") { pend = null; put(";", false); endStatement(); last = t; continue; }
+      if (isGo(t, next)) { pend = 0; put(text); endStatement(); last = t; continue; }
+
+      if (t.t === "p" && t.v === "(") {
+        const j = match(i, (x) => x.t === "p" && x.v === "(", (x) => x.t === "p" && x.v === ")");
+        const inner = toks.slice(i + 1, j < 0 ? toks.length : j).filter((x) => x.t !== "bc");
+        const sub = inner[0] && inner[0].t === "word" && /^(SELECT|WITH)$/.test(inner[0].up);
+        const block = sub || (j > 0 && width(i, j) > 64) || inner.some((x) => x.t === "lc");
+        put("(", spaceParen(last, t)); glue = true;
+        if (block) { frames.push({ kind: "block", sub, open: lineInd, base: lineInd + 1, ind: lineInd + 1, clause: null, fresh: true }); pend = lineInd + 1; }
+        else frames.push({ kind: "inline" });
+        last = t; continue;
+      }
+      if (t.t === "p" && t.v === ")") {
+        while (frames.length > 1 && /case/.test(F().kind)) frames.pop();
+        if (frames.length > 1) { const g = frames.pop(); if (g.kind === "block") pend = g.open; }
+        else warn.push("a ) with no ( to match");
+        put(")", false); last = t; continue;
+      }
+      if (t.t === "p" && t.v === ",") {
+        put(",", false);
+        if ((f.kind === "block" && !f.sub) || (flows(f) && LISTS.has(f.clause))) pend = f.ind;
+        last = t; continue;
+      }
+      if (t.t === "p" && t.v === ".") { put(".", false); glue = true; last = t; continue; }
+      if (t.t === "op" && t.v === "::") { put("::", false); glue = true; last = t; continue; }
+      if (t.t === "qid" && t.stuck) { put(t.v, false); last = t; continue; }
+      if (t.t === "op" && (t.v === "-" || t.v === "+") && (!last || last.t === "op" || (last.t === "p" && last.v !== ")") || (last.t === "word" && isKw(last, t) && !FN.has(last.up)))) {
+        put(t.v); glue = true; last = t; continue;   // a minus sign, not a minus
+      }
+
+      if (t.t === "word") {
+        const prevUp = last && last.t === "word" ? last.up : "";
+        const clause = flows(f) && CLAUSE.has(U)
+          && !(U === "WITH" && !fresh) && !(U === "FROM" && prevUp === "DISTINCT") && !(U === "SET" && /^(CHARACTER|CHAR)$/.test(prevUp))
+          && !(U === "UPDATE" && /^(DO|FOR|ON|THEN)$/.test(prevUp)) && !(U === "VALUES" && prevUp === "DEFAULT");
+        if (clause) {
+          pend = f.base; put(text); f.clause = U; f.ind = f.base + 1;
+          if (U === "SELECT") {   // SELECT DISTINCT / TOP 10 stay on the SELECT line
+            while (toks[i + 1] && toks[i + 1].t === "word" && /^(DISTINCT|ALL|DISTINCTROW)$/.test(toks[i + 1].up)) { i++; put(cased(toks[i], toks[i + 1], o.kcase)); }
+            if (toks[i + 1] && toks[i + 1].up === "TOP" && toks[i + 2] && /num|param/.test(toks[i + 2].t)) { put(cased(toks[i + 1], null, o.kcase)); put(toks[i + 2].v); i += 2; }
+          }
+          pend = f.ind; last = toks[i]; continue;
+        }
+        if (flows(f) && SHORT.has(U)) { pend = f.base; put(text); f.clause = U; f.ind = f.base + 1; if (/^(UNION|INTERSECT|EXCEPT|MINUS)/.test(U)) pend = f.base; last = t; continue; }
+        if (flows(f) && JOINS.has(U)) { pend = f.ind; put(text); last = t; continue; }
+        if ((U === "AND" || U === "OR") && flows(f)) {
+          if (U === "AND" && f.between) { f.between = false; put(text); }
+          else { pend = f.ind; put(text); }
+          last = t; continue;
+        }
+        if (U === "BETWEEN") { f.between = true; put(text); last = t; continue; }
+        if (U === "CASE") {
+          const k = match(i, (x) => x.t === "word" && x.up === "CASE", (x) => x.t === "word" && x.up === "END");
+          put(text);
+          if (k > 0 && width(i, k) <= 56) frames.push({ kind: "icase" });
+          else frames.push({ kind: "case", open: lineInd, ind: lineInd + 1 });
+          last = t; continue;
+        }
+        if ((U === "WHEN" || U === "ELSE") && f.kind === "case") { pend = f.ind; put(text); last = t; continue; }
+        if (U === "END" && /case/.test(f.kind)) { if (f.kind === "case") pend = f.open; put(text); frames.pop(); last = t; continue; }
+      }
+      put(text, !(last && last.t === "p" && last.v === "("));
+      last = t;
+    }
+    const open = frames.filter((x) => x.kind === "block" || x.kind === "inline").length;
+    if (open) warn.push(n(open, "bracket") + " never closed");
+    return { text: out.replace(/[ \t]+$/gm, "").trim() + "\n", warn };
+  };
+
+  const minify = (toks, keepComments) => {
+    let out = "", last = null;
+    const tight = (t) => t && t.t === "p";
+    for (const t of toks) {
+      if (t.t === "lc") { if (keepComments) { out += (out ? " " : "") + "/* " + t.v.replace(/^(--|#)\s*/, "").replace(/\*\//g, "* /") + " */"; last = { t: "bc" }; } continue; }
+      if (t.t === "bc") { if (keepComments) { out += (out ? " " : "") + t.v; last = t; } continue; }
+      const space = out && !(tight(t) && t.v !== "(") && !(t.t === "p" && t.v === "(" && !spaceParen(last, { ...t, ws: false })) && !(last && last.t === "p" && last.v !== ")" && last.v !== ",") && !(t.t === "op" && t.v === "::") && !(last && last.t === "op" && last.v === "::") && !t.stuck;
+      // never let two tokens fuse into a comment or a different word
+      const must = last && /[\w$#@'"\]`]$/.test(last.v) && /^[\w$#@'"[`]/.test(t.v);
+      out += (space || must ? " " : "") + t.v; last = t;
+      if (t.t === "p" && t.v === ";") last = { t: "p", v: ";" };
+    }
+    return out.replace(/;\s*(?=\S)/g, "; ") + "\n";
+  };
+  const statements = (toks) => { let k = 0, any = false; for (let i = 0; i < toks.length; i++) { const t = toks[i]; if (t.t === "lc" || t.t === "bc") continue; if ((t.t === "p" && t.v === ";") || isGo(t, toks[i + 1])) { if (any) k++; any = false; } else any = true; } return k + (any ? 1 : 0); };
+
+  // ---------- the page ----------
+  const showErr = (text, e) => {
+    if (e.pos == null) { err.textContent = "Couldn't read that: " + (e.message || e.msg); err.hidden = false; return; }
+    const before = text.slice(0, e.pos), line = before.split("\n").length, col = e.pos - before.lastIndexOf("\n");
+    err.textContent = `Couldn't format this — line ${line}, column ${col}: ${e.msg}\n${text.split("\n")[line - 1] || ""}\n${" ".repeat(Math.max(0, col - 1))}^`;
+    err.hidden = false;
+  };
+  const run = () => {
+    const text = inp.value, mode = modeSeg.get();
+    err.hidden = true;
+    $("#in-foot").textContent = text ? `${n(text.split("\n").length, "line")} · ${fmtBytes(bytes(text))}` : "";
+    $("#out-name").textContent = mode === "format" ? "Formatted" : "Minified";
+    $("#indent-f").hidden = mode !== "format";
+    $("#comments-o").hidden = mode !== "minify";
+    if (!text.trim()) { out.value = ""; $("#out-foot").textContent = ""; return; }
+    let toks;
+    try { toks = tokenize(text); } catch (e) { out.value = ""; $("#out-foot").textContent = ""; return showErr(text, e); }
+    const o = { indent: $("#indent").value === "tab" ? "\t" : " ".repeat(+$("#indent").value), kcase: caseSeg.get() };
+    let result, warn = [];
+    if (mode === "format") ({ text: result, warn } = format(toks, o));
+    else result = minify(toks.map((t, i) => (t.t === "word" ? { ...t, v: cased(t, toks[i + 1], o.kcase) } : t)), $("#comments").checked);
+    out.value = result;
+    const foot = $("#out-foot"); foot.innerHTML = "";
+    const a = document.createElement("span"); a.textContent = n(statements(toks), "statement");
+    const b = document.createElement("span"); b.textContent = `${n(result.trimEnd().split("\n").length, "line")} · ${fmtBytes(bytes(result))}`;
+    foot.append(a, b);
+    if (mode === "minify" && !$("#comments").checked && toks.some((t) => t.t === "lc" || t.t === "bc")) { const c = document.createElement("span"); c.textContent = "comments removed"; foot.append(c); }
+    if (warn.length) { const w = document.createElement("span"); w.style.color = "var(--orange)"; w.textContent = "Check: " + warn.join(", "); foot.append(w); }
+  };
+
+  const modeSeg = seg($("#mode"), run, "format");
+  const caseSeg = seg($("#kcase"), run, "upper");
+  inp.addEventListener("input", debounce(run, 150));
+  $("#indent").addEventListener("change", run);
+  $("#comments").addEventListener("change", run);
+  $("#swap").addEventListener("click", () => { if (!out.value) return; inp.value = out.value; run(); inp.focus(); });
+  $("#sample").addEventListener("click", () => {
+    inp.value = `-- orders over £100 this year, with each customer's running total
+with big as (select o.id, o.customer_id, o.total, o.placed_at from orders o where o.total > 100 and o.placed_at >= '2026-01-01')
+select c.name, count(*) as orders, sum(b.total) as spent, case when sum(b.total) > 1000 then 'gold' when sum(b.total) > 500 then 'silver' else 'bronze' end as tier,
+sum(sum(b.total)) over (partition by c.region order by c.name rows between unbounded preceding and current row) as running
+from big b inner join customers c on c.id = b.customer_id left join regions r on r.code = c.region
+where c.active = 1 and (r.closed is null or r.closed > now()) and c.id not in (select customer_id from refunds where reason <> 'damaged')
+group by c.name, c.region having count(*) >= 2 order by spent desc limit 50;
+update customers set tier = 'gold', updated_at = now() where id = 42;`;
+    run();
+  });
+  run();
+})();
+</script>
+</body>
+</html>
